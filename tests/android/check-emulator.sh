@@ -3,13 +3,22 @@
 set -euo pipefail
 sdk=${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Set ANDROID_HOME}}
 image="system-images;android-35;google_apis;x86_64"
-export ANDROID_SERIAL=emulator-5554
+# avdmanager and the emulator can use different XDG defaults on Ubuntu.
+export ANDROID_AVD_HOME="$RUNNER_TEMP/scanner-avds"
+mkdir -p "$ANDROID_AVD_HOME"
 adb="$sdk/platform-tools/adb"
 if [[ ! -w /dev/kvm ]]; then
     sudo chown "$(id -u)" /dev/kvm
 fi
 "$sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" "emulator" "$image"
-"$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force --name scanner --package "$image" <<<no
+"$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force --name scanner --package "$image" \
+    --device pixel_2 --path "$ANDROID_AVD_HOME/scanner.avd" <<<no
+if [[ ! -f "$ANDROID_AVD_HOME/scanner.ini" && -f "$ANDROID_AVD_HOME/scanner.avd/config.ini" ]]; then
+    printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$ANDROID_AVD_HOME/scanner.avd" > "$ANDROID_AVD_HOME/scanner.ini"
+fi
+"$sdk/emulator/emulator" -list-avds
+test -f "$ANDROID_AVD_HOME/scanner.avd/config.ini"
+export ANDROID_SERIAL=emulator-5554
 "$adb" start-server
 "$sdk/emulator/emulator" -avd scanner -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot \
     -gpu swiftshader_indirect -cores 2 -accel on -no-metrics >"$RUNNER_TEMP/scanner-emulator.log" 2>&1 &
