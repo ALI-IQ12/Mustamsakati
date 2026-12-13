@@ -11,15 +11,22 @@ on:
         required: true
         type: string
       sha256:
-        description: Verified APK digest (SHA-256)
+        description: SHA-256 of the APK tested in the build workflow
+        required: true
+        type: string
+      signature:
+        description: Detached public Android v2 signature in base64 (never a keystore)
         required: true
         type: string
 permissions: {}
+concurrency:
+  group: publish-android
+  cancel-in-progress: false
 jobs:
   publish:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: write
       actions: read
@@ -27,7 +34,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Verify the exact artifact and attach it to the source version
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Get the tested build and check its source and digest
         env:
           RUN_ID: ${{ inputs.run_id }}
           VERSION: ${{ inputs.version }}
@@ -37,20 +48,54 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$RUN_ID" =~ ^[0-9]+$ && "$EXPECTED" =~ ^[a-f0-9]{64}$ ]]
-          notes="releases/v$VERSION.md"
-          test -s "$notes"
+          test -s "releases/v$VERSION.md"
           info=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID")
           jq -e --arg repo "$GH_REPO" '.head_repository.full_name == $repo and .head_branch == "main" and .path == ".github/workflows/mustamsakati-android.yml" and .conclusion == "success" and (.event == "push" or .event == "workflow_dispatch")' <<<"$info"
           commit=$(jq -r .head_sha <<<"$info")
-          dir=$(mktemp -d)
-          gh run download "$RUN_ID" --name mustamsakati-flutter --dir "$dir"
+          echo "COMMIT=$commit" >> "$GITHUB_ENV"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "RUN_ID=$RUN_ID" >> "$GITHUB_ENV"
+          gh run download "$RUN_ID" --name mustamsakati-flutter --dir incoming
+          printf '%s  %s\n' "$EXPECTED" incoming/mustamsakati-flutter.apk | sha256sum -c -
+          test -s incoming/release-request.bin
+      - name: Apply the detached signature using Android SDK 36
+        env:
+          APK_SIGNATURE: ${{ inputs.signature }}
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          tools="$sdk/build-tools/36.0.0"
+          if [[ ! -x "$tools/apksigner" ]]; then
+            "$sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" "build-tools;36.0.0"
+          fi
           file="Mustamsakati-$VERSION.apk"
-          mv "$dir/mustamsakati-flutter.apk" "$file"
-          printf '%s  %s\n' "$EXPECTED" "$file" > SHA256SUMS.txt
+          ./scripts/release-signing.sh apply incoming/mustamsakati-flutter.apk incoming/release-request.bin "$file"
+          "$tools/apksigner" verify --verbose --print-certs "$file" | tee "$RUNNER_TEMP/verification"
+          fingerprint=$(openssl x509 -in releases/android-release.crt -outform DER | sha256sum | cut -d' ' -f1)
+          test "$fingerprint" = b2cfb793978a9235a82f3c7ad8fe185750f7b8728c05459d96facb6863189ada
+          grep -Fx "Signer #1 certificate SHA-256 digest: $fingerprint" "$RUNNER_TEMP/verification"
+          grep -Fx "Number of signers: 1" "$RUNNER_TEMP/verification"
+          "$tools/zipalign" -c 4 "$file"
+          "$tools/aapt2" dump badging "$file" > "$RUNNER_TEMP/info"
+          grep -F "package: name='iq.mustamsakati.rebuild'" "$RUNNER_TEMP/info" | grep -F "versionName='$VERSION'"
+          python3 - "$file" <<'PY'
+          import sys, zipfile
+          def contents(name):
+              with zipfile.ZipFile(name) as z:
+                  if z.testzip() is not None:
+                      raise SystemExit('Corrupt APK')
+                  return [(e.filename, e.CRC, e.file_size) for e in z.infolist()]
+          if contents('incoming/mustamsakati-flutter.apk') != contents(sys.argv[1]):
+              raise SystemExit('APK entries changed after signing')
+          PY
+          sha256sum "$file" > SHA256SUMS.txt
+      - name: Publish only the APK signed with the pinned certificate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
           sha256sum -c SHA256SUMS.txt
-          tools="$ANDROID_HOME/build-tools/36.0.0"
-          if [[ ! -x "$tools/apksigner" ]]; then tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1); fi
-          "$tools/apksigner" verify "$file"
-          "$tools/aapt2" dump badging "$file" > "$dir/info"
-          grep -F "package: name='iq.mustamsakati.rebuild'" "$dir/info" | grep -F "versionName='$VERSION'"
-          gh release create "v$VERSION" "$file" SHA256SUMS.txt --title "مستمسكاتي $VERSION" --target "$commit" --notes-file "$notes"
+          cp "releases/v$VERSION.md" "$RUNNER_TEMP/notes.md"
+          printf '\n[نتائج الفحص والبناء](https://github.com/%s/actions/runs/%s) · [التحقق من التوقيع](https://github.com/%s/actions/runs/%s)\n' "$GH_REPO" "$RUN_ID" "$GH_REPO" "$GITHUB_RUN_ID" >> "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" "Mustamsakati-$VERSION.apk" SHA256SUMS.txt --title "مستمسكاتي $VERSION" --target "$COMMIT" --notes-file "$RUNNER_TEMP/notes.md"
