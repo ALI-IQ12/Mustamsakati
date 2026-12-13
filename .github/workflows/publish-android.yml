@@ -98,4 +98,5 @@ jobs:
           sha256sum -c SHA256SUMS.txt
           cp "releases/v$VERSION.md" "$RUNNER_TEMP/notes.md"
           printf '\n[نتائج الفحص والبناء](https://github.com/%s/actions/runs/%s) · [التحقق من التوقيع](https://github.com/%s/actions/runs/%s)\n' "$GH_REPO" "$RUN_ID" "$GH_REPO" "$GITHUB_RUN_ID" >> "$RUNNER_TEMP/notes.md"
-          gh release create "v$VERSION" "Mustamsakati-$VERSION.apk" SHA256SUMS.txt --title "مستمسكاتي $VERSION" --target "$COMMIT" --notes-file "$RUNNER_TEMP/notes.md"
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/v$VERSION" --jq '.object.sha')" = "$COMMIT"
+          gh release create "v$VERSION" "Mustamsakati-$VERSION.apk" SHA256SUMS.txt --title "مستمسكاتي $VERSION" --verify-tag --notes-file "$RUNNER_TEMP/notes.md"
