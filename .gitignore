@@ -11,3 +11,9 @@ local.properties
 android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
 android/.kotlin/
 android/key.properties
+
+# Only the public signing certificate belongs here.
+*.p12
+*.pfx
+*.key
+*.pass

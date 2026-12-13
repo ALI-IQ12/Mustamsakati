@@ -1,7 +1,7 @@
 name: mustamsakati
 description: Offline mobile document scanner and card printing for Android.
 publish_to: none
-version: 3.1.0+17
+version: 3.1.1+18
 environment:
   sdk: '>=3.9.0 <4.0.0'
 dependencies:
