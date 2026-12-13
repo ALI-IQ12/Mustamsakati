@@ -27,9 +27,13 @@ jobs:
           gh release download "v$VERSION" --pattern '*.apk' --pattern SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
           apk="Mustamsakati-$VERSION.apk"
-          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          if [[ ! -x "$tools/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "build-tools;36.0.0"
+          fi
           fingerprint=$(openssl x509 -in releases/android-release.crt -outform DER | sha256sum | cut -d' ' -f1)
-          "$tools/apksigner" verify --print-certs "$apk" | grep -Fx "Signer #1 certificate SHA-256 digest: $fingerprint"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/report"
+          grep -Fx "Signer #1 certificate SHA-256 digest: $fingerprint" "$RUNNER_TEMP/report"
           echo "APK=$apk" >> "$GITHUB_ENV"
       - name: Test installing and reopening on a fresh Android 15 emulator
         env:
