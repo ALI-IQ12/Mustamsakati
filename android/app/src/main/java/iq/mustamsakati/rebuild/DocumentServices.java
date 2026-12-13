@@ -28,11 +28,40 @@ final class DocumentServices {
         pdfs=new SavedPdfStore(ctx);
     }
     File capture() { return new File(TransferProvider.folder(ctx,"capture"),UUID.randomUUID()+".jpg"); }
+    // A device can expose the same private directory as /data/user/0/... and /data/data/...
+    // Resolve both sides before checking containment. Keep the app's spelling for archive lookups.
+    private static File privateFile(String path, File... roots) throws IOException {
+        if (path == null) throw new FileNotFoundException();
+        var target = new File(path).getCanonicalFile().toPath();
+        for (File root : roots) {
+            var base = root.getCanonicalFile().toPath();
+            if (target.startsWith(base) && !target.equals(base) && Files.isRegularFile(target)) {
+                return root.toPath().resolve(base.relativize(target)).toFile();
+            }
+        }
+        throw new FileNotFoundException();
+    }
     File exportable(String path) throws IOException {
-        File f=new File(path).getCanonicalFile();
-        if(!f.isFile() || !(f.toPath().startsWith(TransferProvider.folder(ctx,"exports").toPath())
-                || f.toPath().startsWith(new File(ctx.getFilesDir(),"saved-pdfs").toPath()))) throw new IOException();
-        return f;
+        return privateFile(path, TransferProvider.folder(ctx,"exports"), new File(ctx.getFilesDir(),"saved-pdfs"));
+    }
+    File importPhoto(Uri uri) throws IOException {
+        if (uri == null || !"content".equals(uri.getScheme())) throw new IOException();
+        File dest = capture();
+        try (InputStream in = ctx.getContentResolver().openInputStream(uri);
+             OutputStream out = new FileOutputStream(dest)) {
+            if (in == null) throw new FileNotFoundException();
+            byte[] buffer = new byte[65536];
+            long bytes = 0;
+            for (int n; (n = in.read(buffer)) != -1;) {
+                if ((bytes += n) > 80L * 1024 * 1024) throw new IOException();
+                out.write(buffer, 0, n);
+            }
+            if (bytes == 0) throw new IOException();
+        } catch (IOException | RuntimeException failure) {
+            dest.delete();
+            throw failure;
+        }
+        return dest;
     }
     void prune() {
         long cutoff=System.currentTimeMillis()-86_400_000L;
@@ -74,10 +103,8 @@ final class DocumentServices {
                 new Settings(s.get(0),s.get(1),s.get(2),s.get(3)));
     }
     private File source(MethodCall call) throws IOException {
-        File file=new File((String)call.argument("source")).getCanonicalFile();
-        if(!file.toPath().startsWith(TransferProvider.folder(ctx,"capture").toPath())
-                && !file.toPath().startsWith(new File(ctx.getFilesDir(),"documents").toPath())) throw new IOException();
-        return file;
+        return privateFile(call.argument("source"), TransferProvider.folder(ctx,"capture"),
+                new File(ctx.getFilesDir(),"documents"));
     }
     private static byte[] jpeg(Bitmap image) throws IOException {
         ByteArrayOutputStream buf=new ByteArrayOutputStream();
@@ -103,19 +130,35 @@ final class DocumentServices {
             result.put("width",preview.getWidth());
             result.put("height",preview.getHeight());
             boolean guided=Boolean.TRUE.equals(call.argument("camera"));
-            DocumentDetector.Result detect=ImagePipeline.detect(preview,card?85.6/53.98:0,guided);
-            Quad bounds=detect.detected()?detect.quad():Quad.full();
-            // An ID photographed edge-to-edge may have a stronger border around its text.
-            // Keep the entire photo if the proposed region only covers an internal panel.
-            double ratio=(double)preview.getWidth()/preview.getHeight();
-            double area=Geometry.area(bounds.points());
-            boolean partial=card && Math.abs(Math.max(ratio,1/ratio)-85.6/53.98)<.13 && area<.6;
-            result.put("auto",points(partial?Quad.full():bounds));
-            result.put("alternate",points(detect.quad()));
-            result.put("uncertain",partial || !detect.detected() || detect.weakEdge()!=-1);
-            var review=ImagePipeline.reviewCapture(preview,partial?Quad.full():bounds);
-            result.put("soft",review.softDetails());
-            result.put("blue",review.blueCast());
+            Quad bounds=Quad.full(), alternate=bounds;
+            boolean uncertain=true;
+            try {
+                var detect=ImagePipeline.detect(preview,card?85.6/53.98:0,guided);
+                alternate=detect.quad();
+                // A close-up ID can have a stronger border around its text.
+                double ratio=(double)preview.getWidth()/preview.getHeight();
+                boolean partial=card && Math.abs(Math.max(ratio,1/ratio)-85.6/53.98)<.13
+                        && Geometry.area(alternate.points())<.6;
+                if (detect.detected() && !partial && alternate.valid()) {
+                    bounds=alternate;
+                    uncertain=detect.weakEdge()!=-1;
+                }
+            } catch (RuntimeException unavailable) {
+                // Manual cropping still works when no automatic proposal can be computed.
+                android.util.Log.w("Scan", "Edge detection unavailable");
+            }
+            result.put("auto",points(bounds));
+            result.put("alternate",points(alternate));
+            result.put("uncertain",uncertain);
+            try {
+                var review=ImagePipeline.reviewCapture(preview,bounds);
+                result.put("soft",review.softDetails());
+                result.put("blue",review.blueCast());
+            } catch (IOException | RuntimeException unavailable) {
+                // Quality hints are optional. Never discard a decoded photo for a missing hint.
+                result.put("soft",false);
+                result.put("blue",false);
+            }
             if(recipe!=null) {
                 result.put("quad",points(recipe.crop()));
                 result.put("turns",recipe.turns());
@@ -257,9 +300,12 @@ final class DocumentServices {
             case "pdf":return pdf(c);
             case "renderPdf":return renderPdf(c);
             case "discard": {
-                File f=new File(path).getCanonicalFile();
-                if(f.toPath().startsWith(TransferProvider.folder(ctx,"capture").toPath())
-                   || f.toPath().startsWith(TransferProvider.folder(ctx,"exports").toPath()))f.delete();
+                try {
+                    privateFile(path, TransferProvider.folder(ctx,"capture"),
+                            TransferProvider.folder(ctx,"exports")).delete();
+                } catch (FileNotFoundException ignored) {
+                    // Already removed or outside the temporary directories.
+                }
                 return true;
             }
             case "backup": {

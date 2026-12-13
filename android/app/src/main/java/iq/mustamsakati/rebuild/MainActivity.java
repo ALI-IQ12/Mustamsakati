@@ -156,20 +156,14 @@ public final class MainActivity extends FlutterActivity {
             List<String> paths=new ArrayList<>();
             ClipData clips=data.getClipData();
             int count=clips==null?1:Math.min(20,clips.getItemCount());
-            for(int i=0;i<count;i++) {
-                Uri uri=clips==null?data.getData():clips.getItemAt(i).getUri();
-                if(uri==null || !"content".equals(uri.getScheme())) throw new IOException();
-                File dest=services.capture();
-                try(InputStream in=getContentResolver().openInputStream(uri);
-                    OutputStream out=new FileOutputStream(dest)) {
-                    byte[] buffer=new byte[65536];
-                    long bytes=0;
-                    for(int n;(n=in.read(buffer))!=-1;) {
-                        if((bytes+=n)>80*1024*1024) throw new IOException();
-                        out.write(buffer,0,n);
-                    }
-                } catch(Exception e) { dest.delete(); throw e; }
-                paths.add(dest.getPath());
+            try {
+                for(int i=0;i<count;i++) {
+                    Uri uri=clips==null?data.getData():clips.getItemAt(i).getUri();
+                    paths.add(services.importPhoto(uri).getPath());
+                }
+            } catch (IOException | RuntimeException failure) {
+                for (String path : paths) new File(path).delete();
+                throw failure;
             }
             return paths;
         });

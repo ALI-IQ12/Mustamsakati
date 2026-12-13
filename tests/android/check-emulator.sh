@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Run on a disposable GitHub Actions runner with the same key used to sign the app.
+set -euo pipefail
+sdk=${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Set ANDROID_HOME}}
+image="system-images;android-35;google_apis;x86_64"
+export ANDROID_SERIAL=emulator-5554
+adb="$sdk/platform-tools/adb"
+if [[ ! -w /dev/kvm ]]; then
+    sudo chown "$(id -u)" /dev/kvm
+fi
+"$sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" "emulator" "$image"
+"$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force --name scanner --package "$image" <<<no
+"$adb" start-server
+"$sdk/emulator/emulator" -avd scanner -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot \
+    -gpu swiftshader_indirect -cores 2 -accel on -no-metrics >"$RUNNER_TEMP/scanner-emulator.log" 2>&1 &
+pid=$!
+cleanup() {
+    if [[ $? != 0 ]]; then tail -60 "$RUNNER_TEMP/scanner-emulator.log"; fi
+    kill "$pid" 2>/dev/null || true
+}
+trap cleanup EXIT
+for i in {1..120}; do
+    kill -0 "$pid"
+    if [[ $("$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true) == 1 ]]; then
+        "$adb" install -r "$1"
+        ./tests/android/check-launcher.sh
+        exit 0
+    fi
+    sleep 2
+done
+echo "Emulator did not boot" >&2
+exit 1

@@ -54,6 +54,9 @@ jobs:
           ./scripts/build-apk.sh "$PWD/dist/mustamsakati-flutter.apk"
           cd dist
           sha256sum mustamsakati-flutter.apk > sha256.txt
+      - name: Verify photo import, crop, save and re-edit on Android 15
+        timeout-minutes: 12
+        run: ./tests/android/check-emulator.sh dist/mustamsakati-flutter.apk
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: mustamsakati-flutter

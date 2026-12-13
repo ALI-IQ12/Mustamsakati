@@ -1,6 +1,8 @@
 package iq.mustamsakati.rebuild;
 
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.media.ExifInterface;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorMatrix;
@@ -31,6 +33,18 @@ final class ImagePipeline {
     }
 
     private static Bitmap decode(File source, int maxEdge, long maxPixels) throws IOException {
+        if (!source.isFile() || source.length() == 0) throw new java.io.FileNotFoundException();
+        try {
+            return decodePrimary(source, maxEdge, maxPixels);
+        } catch (IOException | RuntimeException failed) {
+            // Some encoders produce photos which only the legacy platform decoder accepts.
+            Bitmap fallback = decodeSampled(source, maxEdge, maxPixels);
+            if (fallback != null) return fallback;
+            throw failed;
+        }
+    }
+
+    private static Bitmap decodePrimary(File source, int maxEdge, long maxPixels) throws IOException {
         return ImageDecoder.decodeBitmap(ImageDecoder.createSource(source), (decoder, info, unused) -> {
             int width = info.getSize().getWidth();
             int height = info.getSize().getHeight();
@@ -44,6 +58,47 @@ final class ImagePipeline {
             decoder.setTargetSize(Math.max(1, (int) Math.round(width * scale)),
                     Math.max(1, (int) Math.round(height * scale)));
         });
+    }
+
+    private static Bitmap decodeSampled(File file, int maxEdge, long maxPixels) {
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(file.getPath(), options);
+        int w = options.outWidth, h = options.outHeight;
+        if (w <= 0 || h <= 0 || (long) w * h > MAX_SOURCE_PIXELS) return null;
+        options.inJustDecodeBounds = false;
+        options.inPreferredConfig = Bitmap.Config.ARGB_8888;
+        options.inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB);
+        options.inSampleSize = 1;
+        // Bound the allocation before decoding, including when the format reports a huge size.
+        while (Math.max(w, h) > maxEdge || (long) w * h > maxPixels) {
+            options.inSampleSize *= 2;
+            w = (w + 1) / 2;
+            h = (h + 1) / 2;
+        }
+        Bitmap image = BitmapFactory.decodeFile(file.getPath(), options);
+        if (image == null) return null;
+        int orientation;
+        try {
+            orientation = new ExifInterface(file.getPath()).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+        } catch (IOException | RuntimeException missingMetadata) {
+            return image;
+        }
+        Matrix m = new Matrix();
+        switch (orientation) {
+            case ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> m.setScale(-1, 1);
+            case ExifInterface.ORIENTATION_FLIP_VERTICAL -> m.setScale(1, -1);
+            case ExifInterface.ORIENTATION_ROTATE_90 -> m.setRotate(90);
+            case ExifInterface.ORIENTATION_ROTATE_180 -> m.setRotate(180);
+            case ExifInterface.ORIENTATION_ROTATE_270 -> m.setRotate(270);
+            case ExifInterface.ORIENTATION_TRANSPOSE -> { m.setRotate(90); m.postScale(-1, 1); }
+            case ExifInterface.ORIENTATION_TRANSVERSE -> { m.setRotate(270); m.postScale(-1, 1); }
+            default -> { return image; }
+        }
+        Bitmap upright = Bitmap.createBitmap(image, 0, 0, image.getWidth(), image.getHeight(), m, true);
+        if (image != upright) image.recycle();
+        return upright;
     }
 
     static Bitmap rotate(Bitmap bitmap, int quarterTurns) {

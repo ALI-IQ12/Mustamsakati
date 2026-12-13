@@ -164,6 +164,33 @@ Future<void> acquire(
   }
 }
 
+Future<Data?> analyzeImage(Data args) async {
+  try {
+    return asMap(await invoke('analyze', args));
+  } on PlatformException catch (failure) {
+    // Native errors carry only the exception type. Never display paths or document data.
+    notify(switch (failure.message) {
+      'FileNotFoundException' => tr(
+        'لم يعد ملف الصورة متاحًا. أعد اختياره أو التقاطه.',
+        'The photo is no longer available. Select or capture it again.',
+      ),
+      'OutOfMemoryError' => tr(
+        'الذاكرة غير كافية. أغلق التطبيقات الأخرى وأعد المحاولة.',
+        'Not enough memory. Close other apps and try again.',
+      ),
+      'DecodeException' || 'IllegalArgumentException' => tr(
+        'تعذّر فتح هذه الصورة. جرّب نسخة بصيغة JPG أو PNG.',
+        'Could not decode the photo. Try a JPG or PNG copy.',
+      ),
+      _ => tr(
+        'تعذّر تجهيز معاينة الصورة. أعد المحاولة.',
+        'Could not prepare a preview. Please try again.',
+      ),
+    });
+    return null;
+  }
+}
+
 Future<Doc?> editImage(
   String category,
   Doc? d,
@@ -181,13 +208,7 @@ Future<Doc?> editImage(
     'camera': camera,
     'card': isCard(category),
   };
-  final data = await work(
-    () async => asMap(await invoke('analyze', args)),
-    error: tr(
-      'تعذّرت قراءة الصورة. جرّب صورة أخرى.',
-      'Cannot read this photo. Try a different image.',
-    ),
-  );
+  final data = await work(() => analyzeImage(args));
   if (data == null) return null;
   final saved = await page<Doc>(Editor({...args, ...data}, step));
   if (saved != null) {

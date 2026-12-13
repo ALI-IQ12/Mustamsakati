@@ -1,4 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="iq.mustamsakati.rebuild.smokecheck">
     <application android:debuggable="true" />
     <instrumentation android:name=".LauncherSmoke" android:targetPackage="iq.mustamsakati.rebuild" />
+    <instrumentation android:name=".ScanSmoke" android:targetPackage="iq.mustamsakati.rebuild" />
 </manifest>
