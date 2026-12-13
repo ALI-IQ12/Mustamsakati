@@ -37,9 +37,12 @@ def apk_v2_digest(apk):
     start = cd - size - 8
     if start <= 0 or struct.unpack_from("<Q", apk, start)[0] != size:
         raise ValueError("Malformed signing block")
-    end = apk[eocd:eocd+16] + u32(start) + apk[eocd+20:]
+    # Android SDK 36 pads the content before the new APK Signing Block
+    # to a 4 KiB boundary even when preserving alignment of individual entries.
+    pad = (-start) % 4096
+    end = apk[eocd:eocd+16] + u32(start + pad) + apk[eocd+20:]
     chunks = []
-    for section in (apk[:start], apk[cd:eocd], end):
+    for section in (apk[:start] + bytes(pad), apk[cd:eocd], end):
         for pos in range(0, len(section), 1 << 20):
             part = section[pos:pos+(1 << 20)]
             chunks.append(hashlib.sha256(b"\xa5" + field(part)).digest())
