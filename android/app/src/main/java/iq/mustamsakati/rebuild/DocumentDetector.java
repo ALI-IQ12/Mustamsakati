@@ -49,16 +49,22 @@ final class DocumentDetector {
             if(c.score<.47 || c.weakestSupport<.23) continue;
             Quad q=detector.normalizedQuad(c.corners);
             if(!q.valid() || distinct.stream().anyMatch(x->near(q,detector.normalizedQuad(x.corners))))continue;
-            double model=BoundaryRanker.score(c.corners,detector.grey,w,h,aspect>0?aspect:Math.sqrt(2));
+            // The neural perimeter scorer was trained for one document per frame.
+            double model=batch ? c.rank : BoundaryRanker.score(c.corners,detector.grey,w,h,aspect>0?aspect:Math.sqrt(2));
             distinct.add(new Candidate(c.corners,c.score,.55*c.rank+.45*model,c.weakEdge,c.weakestSupport));
             if(distinct.size()==32)break;
         }
         // Down-rank inner panels, such as the portrait and the printed data table.
+        if(batch) {
+            List<Candidate> all=List.copyOf(distinct);
+            distinct.removeIf(c -> detector.spansCards(c,all));
+        }
         List<Candidate> ranked = new ArrayList<>();
         for(Candidate c:distinct){
             double size=Geometry.area(c.corners);
             boolean internal=false;
             for(Candidate outer:distinct){
+                if(batch)break;
                 if(outer.weakestSupport<.40 || outer.score<.55 ||
                    Geometry.area(outer.corners)<size*1.34 || outer.rank<c.rank-.22)continue;
                 if(encloses(outer.corners,c.corners)){internal=true;break;}
@@ -95,6 +101,30 @@ final class DocumentDetector {
         return new Scan(main,proposals,cards);
     }
 
+    // A contour around several separate cards competes with their individual
+    // outlines. Drop it only when two supported card-shaped regions occupy it.
+    private boolean spansCards(Candidate envelope,List<Candidate> all) {
+        Quad frame=normalizedQuad(envelope.corners);
+        double size=Geometry.area(frame.points());
+        List<Quad> members=new ArrayList<>();
+        for(Candidate part:all){
+            if(part==envelope || part.score<.54 || part.weakestSupport<.35)continue;
+            Quad q=normalizedQuad(part.corners);
+            double area=Geometry.area(q.points());
+            if(area>size*.7 || area<size*.105 || intersection(frame,q)<.8*area)continue;
+            Point[] p=part.corners;
+            double w=p[0].distance(p[1])+p[2].distance(p[3]);
+            double h=p[1].distance(p[2])+p[3].distance(p[0]);
+            if(Math.abs(Math.log(Math.max(w/h,h/w)/1.586))>.24)continue;
+            for(Quad other:members){
+                double previous=Geometry.area(other.points());
+                if(previous+area>size*.45 && intersection(other,q)<.12*Math.min(previous,area))return true;
+            }
+            members.add(q);
+        }
+        return false;
+    }
+
     private static boolean encloses(Point[] outer,Point[] inner){
         for(int i=0;i<4;i++)for(Point p:inner)
             if(Geometry.cross(outer[i],outer[(i+1)%4],p)<-2)return false;
@@ -111,11 +141,14 @@ final class DocumentDetector {
         for(Point p:q.points()){ x=Math.min(x,p.x());y=Math.min(y,p.y());r=Math.max(r,p.x());b=Math.max(b,p.y()); }
         return new double[]{x,y,r,b};
     }
-    private static boolean overlap(Quad a,Quad b) {
+    private static double intersection(Quad a,Quad b) {
         double[] p=box(a), q=box(b);
         double area=Math.max(0,Math.min(p[2],q[2])-Math.max(p[0],q[0]))*
             Math.max(0,Math.min(p[3],q[3])-Math.max(p[1],q[1]));
-        return area>.24*Math.min(Geometry.area(a.points()),Geometry.area(b.points()));
+        return area;
+    }
+    private static boolean overlap(Quad a,Quad b) {
+        return intersection(a,b)>.24*Math.min(Geometry.area(a.points()),Geometry.area(b.points()));
     }
 
     private DocumentDetector(int[] argb, int width, int height, double aspect, boolean guided) {
