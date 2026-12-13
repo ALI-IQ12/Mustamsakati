@@ -19,6 +19,8 @@ public final class ScannerChecks {
     private static final int HEIGHT = 330;
 
     public static void main(String[] arguments) throws Exception {
+        double estimate=BoundaryRanker.probability(new double[]{.5,.1,.07,.8,.44,.32,.16,.21,.46});
+        require(Math.abs(estimate-8.14338833267742e-05)<1.e-8,"perimeter network must match mobile preview");
         int[] pair = new int[WIDTH*HEIGHT];
         Arrays.fill(pair,0xff292929);
         for(int top:new int[]{17,178})for(int y=top;y<top+126;y++)

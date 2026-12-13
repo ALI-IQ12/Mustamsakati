@@ -8,7 +8,7 @@ source_dir=$project/android/app/src/main/java/iq/mustamsakati/rebuild
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
 java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -classpath "$platform" -d "$out" \
-    "$source_dir/CardSize.java" "$source_dir/DocumentType.java" "$source_dir/Geometry.java" "$source_dir/DocumentDetector.java" "$source_dir/CameraQuality.java" "$source_dir/PdfExport.java" \
+    "$source_dir/CardSize.java" "$source_dir/DocumentType.java" "$source_dir/Geometry.java" "$source_dir/DocumentDetector.java" "$source_dir/BoundaryRanker.java" "$source_dir/CameraQuality.java" "$source_dir/PdfExport.java" \
     "$source_dir/ScanProcessing.java" "$source_dir/PageEdit.java" "$source_dir/BorderLines.java" "$source_dir/CaptureLook.java" \
     "$source_dir/ArchiveStore.java" "$source_dir/PdfPassword.java" "$source_dir/BackupCipher.java" \
     "$source_dir/BackupArchive.java" "$project/tests/ScannerChecks.java" "$project/tests/BackupChecks.java"

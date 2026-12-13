@@ -405,6 +405,12 @@ class _EditorState extends State<Editor> {
     }
     final best = adjusted('auto');
     add([for (int i = 0; i < 4; i++) Offset.lerp(best[i], fullQuad[i], .16)!]);
+    if (options.length < 2) {
+      // Borderless photos may have no external contour. Keep a manual inset as a visible choice.
+      add([
+        for (final p in fullQuad) Offset.lerp(p, const Offset(.5, .5), .07)!,
+      ]);
+    }
     add(adjusted('alternate'));
     add(fullQuad);
     final pick = await selectRegions(data, options, turns, false);

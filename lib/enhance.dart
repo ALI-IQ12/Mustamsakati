@@ -187,7 +187,12 @@ class _EnhanceState extends State<Enhance> {
     if (mounted) Navigator.pop(context, target);
   }
 
-  Widget photo() {
+  Widget photo({StateSetter? refresh, bool zoomed = false}) {
+    void change(VoidCallback f) {
+      setState(f);
+      refresh?.call(() {});
+    }
+
     final result = rendered;
     if (error)
       return Center(
@@ -207,18 +212,18 @@ class _EnhanceState extends State<Enhance> {
             child: LayoutBuilder(
               builder: (c, box) {
                 void move(double x) =>
-                    setState(() => divider = (x / box.maxWidth).clamp(0, 1));
+                    change(() => divider = (x / box.maxWidth).clamp(0, 1));
                 return GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onHorizontalDragStart: compare
+                  onHorizontalDragStart: compare && !zoomed
                       ? (d) => move(d.localPosition.dx)
                       : null,
-                  onHorizontalDragUpdate: compare
+                  onHorizontalDragUpdate: compare && !zoomed
                       ? (d) => move(d.localPosition.dx)
                       : null,
-                  onLongPressStart: (_) => setState(() => holding = true),
-                  onLongPressEnd: (_) => setState(() => holding = false),
-                  onLongPressCancel: () => setState(() => holding = false),
+                  onLongPressStart: (_) => change(() => holding = true),
+                  onLongPressEnd: (_) => change(() => holding = false),
+                  onLongPressCancel: () => change(() => holding = false),
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
@@ -300,26 +305,58 @@ class _EnhanceState extends State<Enhance> {
     );
   }
 
-  void zoom() {
-    page<void>(
-      Scaffold(
-        backgroundColor: Colors.black,
-        appBar: AppBar(title: heading(tr('مقارنة', 'Compare'))),
-        body: InteractiveViewer(
-          maxScale: 8,
-          panEnabled: false,
-          child: StatefulBuilder(
-            builder: (c, refresh) => Listener(
-              onPointerMove: (_) =>
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (c.mounted) refresh(() {});
-                  }),
-              child: photo(),
+  void zoom() async {
+    final wasSplit = compare;
+    compare = true;
+    await page<void>(
+      StatefulBuilder(
+        builder: (c, refresh) => Scaffold(
+          backgroundColor: Colors.black,
+          appBar: AppBar(title: heading(tr('مقارنة', 'Compare'))),
+          body: SafeArea(
+            child: Column(
+              children: [
+                Expanded(
+                  child: InteractiveViewer(
+                    maxScale: 8,
+                    child: photo(refresh: refresh, zoomed: true),
+                  ),
+                ),
+                Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Row(
+                      children: [
+                        Text(
+                          tr('قبل', 'Before'),
+                          style: const TextStyle(color: Colors.white),
+                        ),
+                        Expanded(
+                          child: Slider(
+                            value: divider,
+                            onChanged: (v) => refresh(() => divider = v),
+                          ),
+                        ),
+                        Text(
+                          tr('بعد', 'After'),
+                          style: const TextStyle(color: Colors.white),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
       ),
     );
+    if (mounted)
+      setState(() {
+        compare = wasSplit;
+        holding = false;
+      });
   }
 
   @override
@@ -394,59 +431,62 @@ class _EnhanceState extends State<Enhance> {
               ),
             gap(10),
             SizedBox(
-              height: 93,
+              height: 91,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: presets.length,
                 separatorBuilder: (_, _) => gap(7),
-                itemBuilder: (c, i) => Semantics(
-                  selected: preset == i,
-                  button: true,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: () => adjust(i),
-                    child: SizedBox(
-                      width: 88,
-                      child: Column(
-                        children: [
-                          Container(
-                            height: 59,
-                            width: 86,
-                            padding: const EdgeInsets.all(3),
-                            clipBehavior: Clip.antiAlias,
-                            decoration: BoxDecoration(
-                              color: app.fill,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: preset == i ? app.color : app.line,
-                                width: 2,
+                itemBuilder: (c, pos) {
+                  final i = const [0, 1, 5, 2, 3, 4, 6, 7, 8][pos];
+                  return Semantics(
+                    selected: preset == i,
+                    button: true,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => adjust(i),
+                      child: SizedBox(
+                        width: 69,
+                        child: Column(
+                          children: [
+                            Container(
+                              height: 53,
+                              width: 68,
+                              padding: const EdgeInsets.all(3),
+                              clipBehavior: Clip.antiAlias,
+                              decoration: BoxDecoration(
+                                color: app.fill,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: preset == i ? app.color : app.line,
+                                  width: 2,
+                                ),
+                              ),
+                              child: i < samples.length
+                                  ? ClipRRect(
+                                      borderRadius: BorderRadius.circular(7),
+                                      child: Image.memory(
+                                        samples[i],
+                                        fit: BoxFit.cover,
+                                      ),
+                                    )
+                                  : const Icon(Icons.image_outlined),
+                            ),
+                            gap(4),
+                            Text(
+                              presetTitles[i],
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: preset == i ? app.color : app.sub,
                               ),
                             ),
-                            child: i < samples.length
-                                ? ClipRRect(
-                                    borderRadius: BorderRadius.circular(7),
-                                    child: Image.memory(
-                                      samples[i],
-                                      fit: BoxFit.cover,
-                                    ),
-                                  )
-                                : const Icon(Icons.image_outlined),
-                          ),
-                          gap(4),
-                          Text(
-                            presetTitles[i],
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: preset == i ? app.color : app.sub,
-                            ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                ),
+                  );
+                },
               ),
             ),
             SizedBox(

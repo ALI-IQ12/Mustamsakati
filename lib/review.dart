@@ -139,6 +139,7 @@ Future<bool> reviewType(Data d, bool guess) async {
   final duplicate = app.active
       .where((doc) => doc.id == d['duplicate'])
       .firstOrNull;
+  if (guess && duplicate != null) category = duplicate.category;
   Doc? target;
   final ok = await sheet<bool>(
     () => tr('مراجعة الاقتراح', 'Review suggestion'),

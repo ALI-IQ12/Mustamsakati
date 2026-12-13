@@ -43,7 +43,38 @@ final class DocumentDetector {
         Result main = detector.detect();
         List<Quad> proposals = new ArrayList<>(), cards = new ArrayList<>();
         detector.candidates.sort(Comparator.comparingDouble(Candidate::rank).reversed());
-        for (Candidate c : detector.candidates) {
+        // Merge near-identical threshold hits before measuring each perimeter.
+        List<Candidate> distinct = new ArrayList<>();
+        for (Candidate c:detector.candidates) {
+            if(c.score<.47 || c.weakestSupport<.23) continue;
+            Quad q=detector.normalizedQuad(c.corners);
+            if(!q.valid() || distinct.stream().anyMatch(x->near(q,detector.normalizedQuad(x.corners))))continue;
+            double model=BoundaryRanker.score(c.corners,detector.grey,w,h,aspect>0?aspect:Math.sqrt(2));
+            distinct.add(new Candidate(c.corners,c.score,.55*c.rank+.45*model,c.weakEdge,c.weakestSupport));
+            if(distinct.size()==32)break;
+        }
+        // Down-rank inner panels, such as the portrait and the printed data table.
+        List<Candidate> ranked = new ArrayList<>();
+        for(Candidate c:distinct){
+            double size=Geometry.area(c.corners);
+            boolean internal=false;
+            for(Candidate outer:distinct){
+                if(outer.weakestSupport<.40 || outer.score<.55 ||
+                   Geometry.area(outer.corners)<size*1.34 || outer.rank<c.rank-.22)continue;
+                if(encloses(outer.corners,c.corners)){internal=true;break;}
+            }
+            ranked.add(new Candidate(c.corners,c.score,c.rank-(internal?.42:0),c.weakEdge,c.weakestSupport));
+        }
+        ranked.sort(Comparator.comparingDouble(Candidate::rank).reversed());
+        if(!batch && !ranked.isEmpty()){
+            Candidate winner=ranked.get(0);
+            if(winner.score>=MIN_CONFIDENCE && winner.weakestSupport>=.40 &&
+                    (!main.detected() || Geometry.area(winner.corners)>Geometry.area(main.quad.points())*w*h*1.25)){
+                Quad enclosing=detector.normalizedQuad(detector.refine(winner.corners));
+                if(enclosing.valid())main=new Result(enclosing,winner.score,winner.weakestSupport<.56?winner.weakEdge:-1);
+            }
+        }
+        for (Candidate c : ranked) {
             if (c.score < .47 || c.weakestSupport < .23) continue;
             Quad q = detector.normalizedQuad(c.corners);
             if (!q.valid() || Geometry.area(q.points()) < .033) continue;
@@ -62,6 +93,12 @@ final class DocumentDetector {
             i=k;
         }
         return new Scan(main,proposals,cards);
+    }
+
+    private static boolean encloses(Point[] outer,Point[] inner){
+        for(int i=0;i<4;i++)for(Point p:inner)
+            if(Geometry.cross(outer[i],outer[(i+1)%4],p)<-2)return false;
+        return true;
     }
 
     static boolean near(Quad a,Quad b) {
