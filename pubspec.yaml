@@ -1,7 +1,7 @@
 name: mustamsakati
 description: Offline mobile document scanner and card printing for Android.
 publish_to: none
-version: 3.0.2+16
+version: 3.1.0+17
 environment:
   sdk: '>=3.9.0 <4.0.0'
 dependencies:
@@ -16,6 +16,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/icons/
+    - assets/samples/
   fonts:
     - family: IBMPlexSansArabic
       fonts:

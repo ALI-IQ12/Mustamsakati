@@ -77,7 +77,31 @@ public final class CameraCaptureActivity extends Activity implements TextureView
     private int previewDisplayAngle;
     private int previewOrientation;
     private int focusRequest;
-    private int captureRequest;
+    private int captureRequest, burstRemaining, stableFrames;
+    private volatile boolean steady,burst;
+    private byte[] bestShot;
+    private double bestScore;
+    private boolean systemOpen;
+    private static final int SYSTEM_CAMERA=703;
+    private String language(String ar,String en){return UiLanguage.isEnglish(this)?en:ar;}
+
+    private void systemCamera(){
+        if(takingPhoto || systemOpen || checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED)return;
+        android.net.Uri uri=TransferProvider.uri("capture",output);
+        android.content.Intent cameraIntent=new android.content.Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
+            .putExtra(android.provider.MediaStore.EXTRA_OUTPUT,uri)
+            .addFlags(android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION|android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        cameraIntent.setClipData(android.content.ClipData.newRawUri("photo",uri));
+        systemOpen=true;
+        try{startActivityForResult(cameraIntent,SYSTEM_CAMERA);}
+        catch(RuntimeException e){systemOpen=false;showStatus(language("كاميرا الهاتف غير متاحة","Phone camera unavailable"));}
+    }
+    @Override protected void onActivityResult(int request,int result,android.content.Intent data){
+        super.onActivityResult(request,result,data);
+        if(request!=SYSTEM_CAMERA)return;
+        systemOpen=false;
+        if(result==RESULT_OK && output.length()>0){setResult(RESULT_OK);finish();}
+    }
     private boolean canFocus;
     private boolean takingPhoto;
     private boolean torchSupported;
@@ -100,6 +124,8 @@ public final class CameraCaptureActivity extends Activity implements TextureView
         cameraThread.start();
         cameraHandler = new Handler(cameraThread.getLooper());
         requestedPermission = state != null && state.getBoolean("requested");
+        steady=getIntent().getBooleanExtra("steady",false);
+        burst=getIntent().getBooleanExtra("burst",false);
         showControls();
     }
 
@@ -161,6 +187,26 @@ public final class CameraCaptureActivity extends Activity implements TextureView
         status = label(readyLabel, 15, WHITE, false);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         controls.addView(status, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout modes=new LinearLayout(this);
+        modes.setGravity(Gravity.CENTER);
+        TextView automatic=label("",13,WHITE,true), best=label("",13,WHITE,true);
+        Runnable refresh=()->{
+            automatic.setText(steady?language("✓ عند الثبات","✓ Steady"):language("التقاط يدوي","Manual"));
+            best.setText((burst?"✓ ":"")+language("أفضل لقطة","Best of 3"));
+            automatic.setTextColor(steady?accent:WHITE);
+            best.setTextColor(burst?accent:WHITE);
+        };
+        automatic.setOnClickListener(v->{steady=!steady;refresh.run();});
+        best.setOnClickListener(v->{burst=!burst;refresh.run();});
+        TextView system=label(language("كاميرا الهاتف","System"),13,WHITE,false);
+        system.setOnClickListener(v->systemCamera());
+        for(TextView v:new TextView[]{automatic,best,system})modes.addView(v,new LinearLayout.LayoutParams(0,dp(46),1));
+        refresh.run();
+        controls.addView(modes,new LinearLayout.LayoutParams(-1,-2));
+        status.setOnClickListener(v->new android.app.AlertDialog.Builder(this)
+            .setTitle(language("نصائح التصوير","Capture tips"))
+            .setMessage(language("ضع المستمسك على سطح مختلف اللون، وتجنّب الوهج. المس الصورة للتركيز. ثبّت الهاتف حتى تظهر الحواف الأربع. يمكن اختيار أوضح لقطة من ثلاث.","Use a contrasting background, avoid glare and tap to focus. Hold steady with all four edges visible. Best of 3 keeps the sharpest shot."))
+            .setPositiveButton(android.R.string.ok,null).show());
         FrameLayout row = new FrameLayout(this);
         FrameLayout shutterSlot = new FrameLayout(this);
         shutter = label("", 15, BACKGROUND, true);
@@ -390,6 +436,12 @@ public final class CameraCaptureActivity extends Activity implements TextureView
                 CameraQuality.Frame frame = CameraQuality.sample(bytes, size.width, size.height, orientation);
                 CameraQuality.Advice advice = CameraQuality.inspect(frame, pastFrame, guide.aspect);
                 pastFrame = frame;
+                if (steady && pastFrame!=null && advice==CameraQuality.Advice.READY) {
+                    if(++stableFrames>=3) {
+                        stableFrames=0;
+                        runOnUiThread(()->{if(resumed && !systemOpen && steady && shutter.isEnabled() && hasWindowFocus())takePicture();});
+                    }
+                } else stableFrames=0;
                 if (advice == lastAdvice) runOnUiThread(() -> showAdvice(advice));
                 lastAdvice = advice;
             } finally {
@@ -447,6 +499,8 @@ public final class CameraCaptureActivity extends Activity implements TextureView
     }
 
     private void takePicture() {
+        if(!shutter.isEnabled()||systemOpen)return;
+        if(getIntent().getBooleanExtra("buzz",false))shutter.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
         shutter.setEnabled(false);
         shutter.setAlpha(.5f);
         status.setTextColor(WHITE);
@@ -455,6 +509,7 @@ public final class CameraCaptureActivity extends Activity implements TextureView
             Camera device = camera;
             if (device == null || !resumed || takingPhoto) return;
             takingPhoto = true;
+            bestShot=null; bestScore=-1; burstRemaining=burst?3:1;
             captureRequest++;
             long settle = Math.max(0, previewStarted + 470 - SystemClock.elapsedRealtime());
             cameraHandler.postDelayed(() -> {
@@ -520,9 +575,24 @@ public final class CameraCaptureActivity extends Activity implements TextureView
         try {
             device.takePicture(null, null, (bytes, source) -> {
                 if (camera != source || !resumed || !takingPhoto || request != captureRequest) return;
-                if (bytes == null || bytes.length == 0) { retryCapture(device, "تعذّر التقاط الصورة."); return; }
+                if(bytes!=null && bytes.length>0){
+                    double score=0;
+                    if(burstRemaining>1||bestShot!=null)try{score=PhotoInsights.focus(bytes);}catch(RuntimeException|OutOfMemoryError ignored){}
+                    if(bestShot==null||score>bestScore){bestShot=bytes;bestScore=score;}
+                }
+                if(--burstRemaining>0){
+                    try{
+                        device.startPreview();
+                        captureRequest++;
+                        cameraHandler.postDelayed(()->{
+                            if(device==camera && takingPhoto && resumed)captureJpeg(device);
+                        },350);
+                        return;
+                    }catch(RuntimeException unavailable){burstRemaining=0;}
+                }
+                if(bestShot==null){retryCapture(device,"تعذّر التقاط الصورة.");return;}
                 try (FileOutputStream file = new FileOutputStream(output)) {
-                    file.write(bytes);
+                    file.write(bestShot);bestShot=null;
                 } catch (IOException failure) {
                     retryCapture(device, "تعذّر حفظ الصورة.");
                     return;
@@ -571,7 +641,7 @@ public final class CameraCaptureActivity extends Activity implements TextureView
         takingPhoto = false;
         torchSupported = false;
         torchOn = false;
-        pastFrame = null;
+        pastFrame = null;stableFrames=0;bestShot=null;
         lastAdvice = CameraQuality.Advice.READY;
         nextSample = 0;
         if (current != null) {

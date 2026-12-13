@@ -23,8 +23,14 @@ final class PageEdit {
     private static final Pattern ID = Pattern.compile(UUID_PATTERN);
     private static final int MAGIC = 0x4d534501;
 
-    record Recipe(Quad crop, int turns, ColorMode color, Settings settings) {
+    private static final int EXTENDED = 0x4d534502;
+    record Mask(double l,double t,double r,double b) {
+        Mask { if(!(0<=l && l<r && r<=1 && 0<=t && t<b && b<=1))throw new IllegalArgumentException("Mask"); }
+    }
+    record Recipe(Quad crop, int turns, ColorMode color, Settings settings, java.util.List<Mask> masks) {
+        Recipe(Quad q,int turns,ColorMode mode,Settings settings){this(q,turns,mode,settings,java.util.List.of());}
         Recipe {
+            masks=java.util.List.copyOf(masks); if(masks.size()>64)throw new IllegalArgumentException("Masks");
             if (crop == null || !crop.valid() || turns < 0 || turns > 3 || color == null || settings == null) {
                 throw new IllegalArgumentException("Invalid image edits");
             }
@@ -65,15 +71,18 @@ final class PageEdit {
     static Revision read(int slot, InputStream input) throws IOException {
         try {
             DataInputStream data = new DataInputStream(input);
-            if (data.readInt() != MAGIC) throw new IOException("Unknown image-edit format");
+            int version=data.readInt();
+            if (version!=EXTENDED && version != MAGIC) throw new IOException("Unknown image-edit format");
             String image = data.readUTF(), source = data.readUTF();
             int turns = data.readUnsignedByte(), color = data.readUnsignedByte();
             if (color >= ColorMode.values().length) throw new IOException("Unknown color mode");
             Point[] corners = new Point[4];
             for (int i = 0; i < corners.length; i++) corners[i] = new Point(data.readDouble(), data.readDouble());
-            Recipe recipe = new Recipe(new Quad(corners[0], corners[1], corners[2], corners[3]), turns,
-                    ColorMode.values()[color],
-                    new Settings(data.readUnsignedByte(), data.readUnsignedByte(), data.readUnsignedByte(), data.readUnsignedByte()));
+            Settings settings = new Settings(data.readUnsignedByte(),data.readUnsignedByte(),data.readUnsignedByte(),data.readUnsignedByte(),
+                    version==EXTENDED?data.readUnsignedByte():0,version==EXTENDED?data.readUnsignedByte():0);
+            java.util.List<Mask> masks=new java.util.ArrayList<>();
+            if(version==EXTENDED)for(int n=data.readUnsignedByte();n>0;n--)masks.add(new Mask(data.readDouble(),data.readDouble(),data.readDouble(),data.readDouble()));
+            Recipe recipe = new Recipe(new Quad(corners[0], corners[1], corners[2], corners[3]), turns,ColorMode.values()[color],settings,masks);
             return new Revision(slot, image, source, recipe);
         } catch (IllegalArgumentException invalid) {
             throw new IOException("Invalid image-edit manifest", invalid);
@@ -82,7 +91,7 @@ final class PageEdit {
 
     static void write(Revision revision, OutputStream output) throws IOException {
         DataOutputStream data = new DataOutputStream(output);
-        data.writeInt(MAGIC);
+        data.writeInt(EXTENDED);
         data.writeUTF(revision.imageId());
         data.writeUTF(revision.sourceId());
         Recipe recipe = revision.recipe();
@@ -96,6 +105,10 @@ final class PageEdit {
         data.writeByte(recipe.settings().shadows());
         data.writeByte(recipe.settings().haze());
         data.writeByte(recipe.settings().spots());
+        data.writeByte(recipe.settings().color());
+        data.writeByte(recipe.settings().clarity());
+        data.writeByte(recipe.masks().size());
+        for(Mask m:recipe.masks()){data.writeDouble(m.l());data.writeDouble(m.t());data.writeDouble(m.r());data.writeDouble(m.b());}
         data.flush();
     }
 }

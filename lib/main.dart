@@ -7,6 +7,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 part 'home.dart';
+part 'review.dart';
+part 'organize.dart';
+part 'enhance.dart';
 part 'printer.dart';
 part 'settings.dart';
 part 'scan.dart';
@@ -205,20 +208,20 @@ class Library extends ChangeNotifier {
   List<Doc> docs = [];
   List<Data> pdfs = [];
   final selected = <String>{};
-  bool dark = true;
+  bool dark = true, hidden = false, pass = false;
   int get accent => options['accent'] ?? 2;
   Color get color => Color((dark ? darkColors : lightColors)[accent]);
-  Color get surface => dark ? const Color(0xff141619) : Colors.white;
-  Color get bg => dark ? Colors.black : const Color(0xfff4f6f9);
+  Color get surface => dark ? const Color(0xff151719) : Colors.white;
+  Color get bg => dark ? Colors.black : const Color(0xfff0f4f4);
   Color get sub => dark ? const Color(0xffafb6be) : const Color(0xff576572);
   Color get line => dark ? const Color(0xff2c3036) : const Color(0xffe0e5e9);
-  Color get fill => dark ? const Color(0xff202327) : const Color(0xffeaf0f5);
+  Color get fill => dark ? const Color(0xff202327) : const Color(0xfff6f9f9);
   Set<String> ids(String key) => Set<String>.from(options[key] ?? []);
   List<Doc> get active =>
       docs.where((d) => !ids('trash').contains(d.id)).toList();
   List<Doc> get queue => active.where((d) => selected.contains(d.id)).toList();
   List<int> get strength =>
-      List<int>.from(options['strength'] ?? [22, 32, 14, 18]);
+      tuning(options['strength'] ?? [22, 32, 14, 18, 5, 14]);
   void refresh() => notifyListeners();
   Future<void> init() async {
     failed = false;
@@ -228,7 +231,8 @@ class Library extends ChangeNotifier {
       english = s['english'];
       secure = s['secure'];
       lock = s['lock'];
-      locked = lock;
+      pass = s['pass'] == true;
+      locked = lock || pass;
       font = nativeFonts.indexOf(s['font']).clamp(0, 9);
       options = asMap(jsonDecode(s['options']));
       scale = s['size'];
@@ -328,7 +332,14 @@ class _AppState extends State<Mustamsakati> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused && app.external == 0 && app.lock) {
+    if (app.options['shield'] == true &&
+        app.hidden != (state != AppLifecycleState.resumed)) {
+      app.hidden = state != AppLifecycleState.resumed;
+      app.refresh();
+    }
+    if (state == AppLifecycleState.paused &&
+        app.external == 0 &&
+        (app.lock || app.pass)) {
       app.locked = true;
       app.refresh();
     }
@@ -406,7 +417,9 @@ class _AppState extends State<Mustamsakati> with WidgetsBindingObserver {
             fit: StackFit.expand,
             children: [
               if (child != null) child,
-              if (app.locked)
+              if (app.locked && app.pass)
+                const PasswordScreen()
+              else if (app.locked)
                 Material(
                   color: app.bg,
                   child: Center(
@@ -424,6 +437,7 @@ class _AppState extends State<Mustamsakati> with WidgetsBindingObserver {
                     ),
                   ),
                 ),
+              if (app.hidden) ColoredBox(color: app.bg),
               if (app.busy) ...[
                 const ModalBarrier(dismissible: false, color: Colors.black38),
                 const Center(child: CircularProgressIndicator()),
@@ -464,6 +478,7 @@ Widget action(
       : FilledButton.styleFrom(
           backgroundColor: app.fill,
           foregroundColor: app.dark ? Colors.white : Colors.black87,
+          side: BorderSide(color: app.line),
         ),
   onPressed: onTap,
   icon: Icon(icon, size: 20),

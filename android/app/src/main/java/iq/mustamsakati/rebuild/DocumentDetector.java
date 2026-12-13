@@ -31,6 +31,55 @@ final class DocumentDetector {
     private final double aspect;
     private final boolean guided;
     private Candidate best;
+    private final List<Candidate> candidates = new ArrayList<>();
+    private boolean batch;
+    record Scan(Result result, List<Quad> proposals, List<Quad> cards) {}
+
+    static Scan scanPhoto(int[] pixels, int w, int h, double aspect, boolean guided, boolean batch) {
+        if (w < 20 || h < 20 || pixels.length != w*h)
+            return new Scan(new Result(Quad.full(),0), List.of(), List.of());
+        DocumentDetector detector = new DocumentDetector(pixels,w,h,aspect,guided);
+        detector.batch = batch;
+        Result main = detector.detect();
+        List<Quad> proposals = new ArrayList<>(), cards = new ArrayList<>();
+        detector.candidates.sort(Comparator.comparingDouble(Candidate::rank).reversed());
+        for (Candidate c : detector.candidates) {
+            if (c.score < .47 || c.weakestSupport < .23) continue;
+            Quad q = detector.normalizedQuad(c.corners);
+            if (!q.valid() || Geometry.area(q.points()) < .033) continue;
+            if (proposals.size()<6 && proposals.stream().noneMatch(p -> near(q,p))) proposals.add(q);
+            if (!batch || cards.size()>=10 || c.score<.54 || c.weakestSupport<.35) continue;
+            double a=c.corners[0].distance(c.corners[1])+c.corners[2].distance(c.corners[3]);
+            double b=c.corners[1].distance(c.corners[2])+c.corners[3].distance(c.corners[0]);
+            if (Math.max(a,b)/Math.min(a,b)>2.35 || Math.max(a,b)/Math.min(a,b)<1.08) continue;
+            if (cards.stream().noneMatch(p -> overlap(p,q))) cards.add(q);
+        }
+        cards.sort(Comparator.comparingDouble(q -> q.topLeft().y()));
+        for(int i=0;i<cards.size();) {
+            int k=i+1;
+            while(k<cards.size() && cards.get(k).topLeft().y()-cards.get(i).topLeft().y()<.09)k++;
+            cards.subList(i,k).sort(Comparator.comparingDouble((Quad q)->q.topLeft().x()).reversed());
+            i=k;
+        }
+        return new Scan(main,proposals,cards);
+    }
+
+    static boolean near(Quad a,Quad b) {
+        for(int i=0;i<4;i++) if(a.point(i).distance(b.point(i))>.023)return false;
+        return true;
+    }
+
+    private static double[] box(Quad q) {
+        double x=1,y=1,r=0,b=0;
+        for(Point p:q.points()){ x=Math.min(x,p.x());y=Math.min(y,p.y());r=Math.max(r,p.x());b=Math.max(b,p.y()); }
+        return new double[]{x,y,r,b};
+    }
+    private static boolean overlap(Quad a,Quad b) {
+        double[] p=box(a), q=box(b);
+        double area=Math.max(0,Math.min(p[2],q[2])-Math.max(p[0],q[0]))*
+            Math.max(0,Math.min(p[3],q[3])-Math.max(p[1],q[1]));
+        return area>.24*Math.min(Geometry.area(a.points()),Geometry.area(b.points()));
+    }
 
     private DocumentDetector(int[] argb, int width, int height, double aspect, boolean guided) {
         this.width = width;
@@ -84,7 +133,7 @@ final class DocumentDetector {
         return original.valid() ? new Result(original, best.score, uncertain) : new Result(Quad.inset(), 0);
     }
 
-    private boolean needsMoreEvidence() { return best == null || best.rank < STRONG_CONTOUR || best.weakestSupport < .57; }
+    private boolean needsMoreEvidence() { return batch || best == null || best.rank < STRONG_CONTOUR || best.weakestSupport < .57; }
 
     private boolean scanLevels(int[] values) {
         int[] histogram = new int[256];
@@ -158,7 +207,7 @@ final class DocumentDetector {
                 if (y < height - 1) tail = enqueue(active, i + width, tail);
             }
             int bounds = (maxX - minX) * (maxY - minY);
-            if (tail < minCount || bounds < grey.length * .10 || tail > grey.length * .9) continue;
+            if (tail < minCount || bounds < grey.length * (batch ? .035 : .10) || tail > grey.length * .9) continue;
             examine(tail, minY, maxY);
         }
     }
@@ -232,7 +281,7 @@ final class DocumentDetector {
     private void consider(Point[] corners, boolean fromLines) {
         double area = Geometry.area(corners);
         double coverage = area / grey.length;
-        if (coverage < .10 || coverage > .94) return;
+        if (coverage < (batch ? .033 : .10) || coverage > .94) return;
         for (Point p : corners) {
             if (p.x() <= 1 || p.y() <= 1 || p.x() >= width - 2 || p.y() >= height - 2) return;
         }
@@ -248,7 +297,7 @@ final class DocumentDetector {
             if (Geometry.cross(a, b, c) <= 0) return;
             double length = a.distance(b);
             double nextLength = b.distance(c);
-            if (Math.min(length, nextLength) < Math.min(width, height) * .14) return;
+            if (Math.min(length, nextLength) < Math.min(width, height) * (batch ? .075 : .14)) return;
             double dot = ((b.x() - a.x()) * (c.x() - b.x()) + (b.y() - a.y()) * (c.y() - b.y()))
                     / (length * nextLength);
             anglePenalty += Math.max(0, Math.abs(dot) - .35);
@@ -263,7 +312,9 @@ final class DocumentDetector {
                 - .12 * anglePenalty;
         if (fromLines && (minimum < .30 || score < MIN_CONFIDENCE)) return;
         double rank = score - shapePenalty(corners, coverage);
-        if (best == null || rank > best.rank) best = new Candidate(corners, score, rank, weakest, minimum);
+        Candidate item = new Candidate(corners, score, rank, weakest, minimum);
+        if (candidates.size() < 512 && (!fromLines || score>.55)) candidates.add(item);
+        if (best == null || rank > best.rank) best = item;
     }
 
     private void rescanWeakSide() {

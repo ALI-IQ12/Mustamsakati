@@ -19,6 +19,13 @@ public final class ScannerChecks {
     private static final int HEIGHT = 330;
 
     public static void main(String[] arguments) throws Exception {
+        int[] pair = new int[WIDTH*HEIGHT];
+        Arrays.fill(pair,0xff292929);
+        for(int top:new int[]{17,178})for(int y=top;y<top+126;y++)
+            Arrays.fill(pair,y*WIDTH+118,y*WIDTH+318,0xfff1eee9);
+        var separated=DocumentDetector.scanPhoto(pair,WIDTH,HEIGHT,1.586,false,true).cards();
+        if(separated.size()!=2 || separated.get(0).topLeft().y()>separated.get(1).topLeft().y())
+            throw new AssertionError("Expected two ordered cards, got "+separated);
         Quad slanted = new Quad(new Point(.18, .19), new Point(.87, .27),
                 new Point(.74, .84), new Point(.11, .68));
         Quad left = new Quad(new Point(.035, .19), new Point(.68, .14),

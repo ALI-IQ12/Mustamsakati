@@ -6,59 +6,92 @@ Future<void> beginScan(String source) async {
     (ctx) => LayoutBuilder(
       builder: (c, box) {
         final cols = box.maxWidth < 305 || app.scale > 115 ? 2 : 3;
-        return GridView.count(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          crossAxisCount: cols,
-          crossAxisSpacing: 9,
-          mainAxisSpacing: 9,
-          childAspectRatio: cols == 2 ? 1.24 : .93,
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (int i = 0; i < types.length; i++)
-              Material(
-                color: app.bg,
-                borderRadius: BorderRadius.circular(17),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: () => Navigator.pop(ctx, types[i]),
-                  child: Padding(
-                    padding: const EdgeInsets.all(6),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            typeIcons[i],
-                            color: Color(
-                              (app.dark ? darkColors : lightColors)[i % 8],
-                            ),
-                            size: 34,
-                          ),
-                          gap(10),
-                          SizedBox(
-                            width: 105,
-                            child: Text(
-                              localTitle(types[i]),
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
+            if (source != 'multi') ...[
+              action(
+                Icons.auto_awesome_outlined,
+                tr('اقتراح النوع تلقائيًا', 'Suggest type'),
+                () => Navigator.pop(ctx, 'auto'),
+                main: true,
+              ),
+              gap(),
+            ],
+            GridView.count(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              crossAxisCount: cols,
+              crossAxisSpacing: 9,
+              mainAxisSpacing: 9,
+              childAspectRatio: cols == 2 ? 1.24 : .93,
+              children: [
+                for (int i = 0; i < types.length; i++)
+                  Material(
+                    color: app.bg,
+                    borderRadius: BorderRadius.circular(17),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () => Navigator.pop(ctx, types[i]),
+                      child: Padding(
+                        padding: const EdgeInsets.all(6),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                typeIcons[i],
+                                color: Color(
+                                  (app.dark ? darkColors : lightColors)[i % 8],
+                                ),
+                                size: 34,
                               ),
-                            ),
+                              gap(10),
+                              SizedBox(
+                                width: 105,
+                                child: Text(
+                                  localTitle(types[i]),
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
+              ],
+            ),
+            if (source != 'multi') ...[
+              gap(),
+              action(
+                Icons.layers_outlined,
+                tr(
+                  'استخراج بطاقات من صورة واحدة',
+                  'Extract cards from one photo',
                 ),
+                () => Navigator.pop(ctx, 'split'),
               ),
+            ],
           ],
         );
       },
     ),
   );
   if (category == null) return;
+  if (category == 'split') {
+    await acquire(types.first, source, split: true);
+    return;
+  }
+  if (category == 'auto') {
+    await acquire(types.first, source, guess: true);
+    return;
+  }
   bool pair = false;
   if (source == 'multi' && isCard(category)) {
     final grouping = await sheet<bool>(
@@ -96,13 +129,19 @@ Future<void> acquire(
   Doc? existing,
   int index = -1,
   bool pair = false,
+  bool split = false,
+  bool guess = false,
 }) async {
   final card = isCard(category), multi = source == 'multi';
   final pos = index < 0 ? existing?.pages.length ?? 0 : index;
   final face = card && pos < 2
       ? (pos == 0 ? tr('الوجه الأمامي', 'Front') : tr('الوجه الخلفي', 'Back'))
       : tr('صفحة ${pos + 1}', 'Page ${pos + 1}');
-  final title = '${localTitle(category)} · $face';
+  final title = split
+      ? tr('عدة بطاقات', 'Multiple cards')
+      : guess
+      ? tr('اقتراح النوع', 'Suggest type')
+      : '${localTitle(category)} · $face';
   if (source == 'choose') {
     final selected = await sheet<String>(
       () => title,
@@ -136,6 +175,7 @@ Future<void> acquire(
       'accent': app.color.toARGB32(),
       'title': title,
       'multi': multi,
+      for (final k in ['steady', 'burst', 'buzz']) k: app.options[k] == true,
     }),
     error: tr(
       'تعذّر فتح الصورة. تحقق من إذن الكاميرا أو الاستوديو.',
@@ -144,17 +184,26 @@ Future<void> acquire(
   );
   if (files == null) return;
   Doc? target = existing;
+  Doc? ask;
   try {
     for (int i = 0; i < files.length; i++) {
+      if (split) {
+        await extractCards(files[i], source == 'camera');
+        break;
+      }
       final doc = await editImage(
         category,
         target,
         index,
         files[i],
         source == 'camera',
+        guess: guess,
+        checkSimilar: !multi,
         step: files.length > 1 ? '${i + 1}/${files.length}' : '',
       );
       if (doc == null) break;
+      if (existing == null && !multi && doc.card && doc.pages.length == 1)
+        ask = doc;
       target = multi && (!card || pair && i.isEven) ? doc : null;
     }
   } finally {
@@ -162,6 +211,7 @@ Future<void> acquire(
       await invoke('discard', {'path': path});
     }
   }
+  if (ask != null) await offerBack(ask);
 }
 
 Future<Data?> analyzeImage(Data args) async {
@@ -198,6 +248,8 @@ Future<Doc?> editImage(
   String? path,
   bool camera, {
   String step = '',
+  bool guess = false,
+  bool checkSimilar = true,
 }) async {
   final args = {
     'id': d?.id,
@@ -210,7 +262,16 @@ Future<Doc?> editImage(
   };
   final data = await work(() => analyzeImage(args));
   if (data == null) return null;
-  final saved = await page<Doc>(Editor({...args, ...data}, step));
+  final state = <String, dynamic>{...args, ...data, 'existing': path == null};
+  if (d == null &&
+      (guess ||
+          checkSimilar &&
+              (isDuplicate(data) ||
+                  data['reverse'] == true &&
+                      missingBack(category).isNotEmpty))) {
+    if (!await reviewType(state, guess)) return null;
+  }
+  final saved = await page<Doc>(Editor(state, step));
   if (saved != null) {
     app.selected.add(saved.id);
     await app.load();
@@ -273,6 +334,15 @@ class _EditorState extends State<Editor> {
   bool dragging = false;
   int pointer = -1;
   Offset last = Offset.zero;
+  @override
+  void initState() {
+    super.initState();
+    if (data['existing'] == true)
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) process();
+      });
+  }
+
   void record() {
     history.add((turns, corners));
     if (history.length > 50) history.removeAt(0);
@@ -302,297 +372,398 @@ class _EditorState extends State<Editor> {
     });
   }
 
+  Future<void> chooseOne(List<Offset> next) async {
+    if (!valid(next)) return;
+    if (areaOf(next) < .62 * areaOf(corners) &&
+        !await confirm(
+          tr('التحديد أصغر بكثير', 'Smaller crop'),
+          tr(
+            'قد يختفي جزء من المستمسك. هل تريد اعتماد الحدود الجديدة؟',
+            'Parts may be lost. Use these edges?',
+          ),
+          tr('اعتماد', 'Use'),
+        ))
+      return;
+    if (mounted) change(next);
+  }
+
+  Future<void> chooseBounds() async {
+    final options = <List<Offset>>[];
+    void add(List<Offset> q) {
+      if (!valid(q) || options.any((v) => sameBounds(v, q, .012))) return;
+      options.add(q);
+    }
+
+    add(adjusted('auto'));
+    for (final a in data['proposals'] ?? []) {
+      var q = decodeQuad(a);
+      for (int i = 0; i < turns; i++) {
+        q = rotateQuad(q);
+      }
+      if (areaOf(q) >= .55 * areaOf(adjusted('auto'))) add(q);
+      if (options.length >= 4) break;
+    }
+    final best = adjusted('auto');
+    add([for (int i = 0; i < 4; i++) Offset.lerp(best[i], fullQuad[i], .16)!]);
+    add(adjusted('alternate'));
+    add(fullQuad);
+    final pick = await selectRegions(data, options, turns, false);
+    if (mounted && pick != null && pick.isNotEmpty)
+      await chooseOne(options[pick.keys.first]);
+  }
+
   Future<void> process() async {
-    final result = await page<Doc>(
-      Enhance({
-        ...data,
-        'turns': turns,
-        'quad': [
-          for (final p in corners) ...[p.dx, p.dy],
-        ],
-      }),
-    );
-    if (mounted && result != null) Navigator.pop(context, result);
+    if (app.busy) return;
+    final changed =
+        data['quad'] != null &&
+        (turns != (data['turns'] ?? 0) ||
+            !sameBounds(corners, decodeQuad(data['quad']), .00001));
+    if (changed && (data['masks'] as List? ?? []).isNotEmpty) {
+      if (!await confirm(
+        tr('راجع مناطق الحجب', 'Review masks'),
+        tr(
+          'تغيّرت الحدود. أعد رسم الحجب على الصورة الجديدة قبل حفظها.',
+          'Crop changed. Redraw redactions before saving.',
+        ),
+        tr('إعادة الرسم', 'Redraw'),
+      ))
+        return;
+      data['masks'] = [];
+      data['redraw'] = true;
+    }
+    data['dirty'] = changed || data['dirty'] == true || history.isNotEmpty;
+    data['turns'] = turns;
+    data['quad'] = flatten(corners);
+    final result = await page<Object>(Enhance(data));
+    if (!mounted) return;
+    if (result is Doc) {
+      Navigator.pop(context, result);
+    } else if (result == 'exit') {
+      Navigator.pop(context);
+    } else if (result == 'replace') {
+      await replacePhoto(data);
+      if (mounted) Navigator.pop(context);
+    } else {
+      setState(() {});
+    }
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          heading(tr('ضبط الحواف', 'Crop edges')),
-          hint('${localTitle(data['category'])} ${widget.step}'),
+  Widget build(BuildContext context) => PopScope<Doc>(
+    canPop: !app.busy && history.isEmpty && data['dirty'] != true,
+    onPopInvokedWithResult: (popped, result) async {
+      if (!popped && !app.busy && await abandon() && context.mounted)
+        Navigator.pop(context);
+    },
+    child: Scaffold(
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            heading(tr('ضبط الحواف', 'Crop edges')),
+            hint('${localTitle(data['category'])} ${widget.step}'),
+          ],
+        ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.health_and_safety_outlined),
+            tooltip: tr('فحص الصورة', 'Quality'),
+            onPressed: () async {
+              if (await quality(data) && mounted) {
+                await replacePhoto(data);
+                if (mounted) Navigator.pop(context);
+              }
+            },
+          ),
+          IconButton(
+            onPressed: history.isEmpty
+                ? null
+                : () => setState(() {
+                    turns = history.first.$1;
+                    corners = history.first.$2;
+                    history.clear();
+                  }),
+            tooltip: tr('استعادة الحدود', 'Reset edges'),
+            icon: const Icon(Icons.undo_rounded),
+          ),
         ],
       ),
-      actions: [
-        IconButton(
-          onPressed: history.isNotEmpty ? undo : null,
-          tooltip: tr('تراجع', 'Undo'),
-          icon: const Icon(Icons.undo_rounded),
-        ),
-      ],
-    ),
-    body: Padding(
-      padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
-      child: Column(
-        children: [
-          Expanded(
-            child: LayoutBuilder(
-              builder: (c, box) {
-                final aspect = turns.isEven
-                    ? data['width'] / data['height']
-                    : data['height'] / data['width'];
-                final w = math
-                    .min(box.maxWidth - 42, (box.maxHeight - 42) * aspect)
-                    .toDouble()
-                    .clamp(1.0, box.maxWidth);
-                final rect = Rect.fromCenter(
-                  center: Offset(box.maxWidth / 2, box.maxHeight / 2),
-                  width: w,
-                  height: w / aspect,
-                );
-                Offset screen(Offset p) =>
-                    rect.topLeft + Offset(p.dx * w, p.dy * rect.height);
-                final focus = screen(handle(corners, active));
-                Widget image() => RotatedBox(
-                  quarterTurns: turns,
-                  child: Image.memory(
-                    data['image'],
-                    fit: BoxFit.fill,
-                    gaplessPlayback: true,
-                  ),
-                );
-                final lens = math.min(
-                  116.0,
-                  math.min(box.maxWidth, box.maxHeight) * .39,
-                );
-                return Listener(
-                  behavior: HitTestBehavior.opaque,
-                  onPointerDown: (e) {
-                    if (pointer != -1) return;
-                    int which = 0;
-                    double dist = 38;
-                    for (int i = 0; i < 8; i++) {
-                      final d = (e.localPosition - screen(handle(corners, i)))
-                          .distance;
-                      if (d < dist) {
-                        dist = d;
-                        which = i;
+      body: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
+        child: Column(
+          children: [
+            Expanded(
+              child: LayoutBuilder(
+                builder: (c, box) {
+                  final aspect = turns.isEven
+                      ? data['width'] / data['height']
+                      : data['height'] / data['width'];
+                  final w = math
+                      .min(box.maxWidth - 42, (box.maxHeight - 42) * aspect)
+                      .toDouble()
+                      .clamp(1.0, box.maxWidth);
+                  final rect = Rect.fromCenter(
+                    center: Offset(box.maxWidth / 2, box.maxHeight / 2),
+                    width: w,
+                    height: w / aspect,
+                  );
+                  Offset screen(Offset p) =>
+                      rect.topLeft + Offset(p.dx * w, p.dy * rect.height);
+                  final focus = screen(handle(corners, active));
+                  Widget image() => RotatedBox(
+                    quarterTurns: turns,
+                    child: Image.memory(
+                      data['image'],
+                      fit: BoxFit.fill,
+                      gaplessPlayback: true,
+                    ),
+                  );
+                  final lens = math.min(
+                    116.0,
+                    math.min(box.maxWidth, box.maxHeight) * .39,
+                  );
+                  return Listener(
+                    behavior: HitTestBehavior.opaque,
+                    onPointerDown: (e) {
+                      if (pointer != -1) return;
+                      int which = 0;
+                      double dist = 38;
+                      for (int i = 0; i < 8; i++) {
+                        final d = (e.localPosition - screen(handle(corners, i)))
+                            .distance;
+                        if (d < dist) {
+                          dist = d;
+                          which = i;
+                        }
                       }
-                    }
-                    if (dist >= 38) return;
-                    pointer = e.pointer;
-                    last = e.localPosition;
-                    setState(() {
-                      record();
-                      active = which;
-                      dragging = true;
-                    });
-                  },
-                  onPointerMove: (e) {
-                    if (e.pointer != pointer) return;
-                    final delta = e.localPosition - last;
-                    last = e.localPosition;
-                    setState(
-                      () => corners = moved(
-                        corners,
-                        active,
-                        Offset(delta.dx / w, delta.dy / rect.height),
-                      ),
-                    );
-                  },
-                  onPointerUp: (e) {
-                    if (e.pointer == pointer)
+                      if (dist >= 38) return;
+                      pointer = e.pointer;
+                      last = e.localPosition;
                       setState(() {
-                        dragging = false;
-                        pointer = -1;
+                        record();
+                        active = which;
+                        dragging = true;
                       });
-                  },
-                  onPointerCancel: (e) {
-                    if (e.pointer == pointer)
-                      setState(() {
-                        dragging = false;
-                        pointer = -1;
-                      });
-                  },
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(20),
-                    child: ColoredBox(
-                      color: const Color(0xff0e1013),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          const CustomPaint(painter: DotGrid()),
-                          Positioned.fromRect(rect: rect, child: image()),
-                          CustomPaint(
-                            painter: CropLines(
-                              [for (final p in corners) screen(p)],
-                              active,
-                              app.color,
-                              rect,
+                    },
+                    onPointerMove: (e) {
+                      if (e.pointer != pointer) return;
+                      final delta = e.localPosition - last;
+                      last = e.localPosition;
+                      setState(
+                        () => corners = moved(
+                          corners,
+                          active,
+                          Offset(delta.dx / w, delta.dy / rect.height),
+                        ),
+                      );
+                    },
+                    onPointerUp: (e) {
+                      if (e.pointer == pointer)
+                        setState(() {
+                          dragging = false;
+                          pointer = -1;
+                        });
+                    },
+                    onPointerCancel: (e) {
+                      if (e.pointer == pointer)
+                        setState(() {
+                          dragging = false;
+                          pointer = -1;
+                        });
+                    },
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(20),
+                      child: ColoredBox(
+                        color: const Color(0xff0e1013),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            const CustomPaint(painter: DotGrid()),
+                            Positioned.fromRect(rect: rect, child: image()),
+                            CustomPaint(
+                              painter: CropLines(
+                                [for (final p in corners) screen(p)],
+                                active,
+                                app.color,
+                                rect,
+                              ),
                             ),
-                          ),
-                          if (dragging)
-                            Positioned(
-                              left: focus.dx < box.maxWidth / 2
-                                  ? box.maxWidth - lens - 5
-                                  : 5,
-                              top: 5,
-                              width: lens,
-                              height: lens,
-                              child: ClipOval(
-                                child: ColoredBox(
-                                  color: Colors.black,
-                                  child: Stack(
-                                    children: [
-                                      Positioned(
-                                        width: w * 2.7,
-                                        height: rect.height * 2.7,
-                                        left:
-                                            lens / 2 -
-                                            (focus.dx - rect.left) * 2.7,
-                                        top:
-                                            lens / 2 -
-                                            (focus.dy - rect.top) * 2.7,
-                                        child: image(),
-                                      ),
-                                      Positioned.fill(
-                                        child: DecoratedBox(
-                                          decoration: BoxDecoration(
-                                            shape: BoxShape.circle,
-                                            border: Border.all(
-                                              color: app.color,
-                                              width: 3,
+                            if (dragging)
+                              Positioned(
+                                left: focus.dx < box.maxWidth / 2
+                                    ? box.maxWidth - lens - 5
+                                    : 5,
+                                top: 5,
+                                width: lens,
+                                height: lens,
+                                child: ClipOval(
+                                  child: ColoredBox(
+                                    color: Colors.black,
+                                    child: Stack(
+                                      children: [
+                                        Positioned(
+                                          width: w * 2.7,
+                                          height: rect.height * 2.7,
+                                          left:
+                                              lens / 2 -
+                                              (focus.dx - rect.left) * 2.7,
+                                          top:
+                                              lens / 2 -
+                                              (focus.dy - rect.top) * 2.7,
+                                          child: image(),
+                                        ),
+                                        Positioned.fill(
+                                          child: DecoratedBox(
+                                            decoration: BoxDecoration(
+                                              shape: BoxShape.circle,
+                                              border: Border.all(
+                                                color: app.color,
+                                                width: 3,
+                                              ),
                                             ),
                                           ),
                                         ),
-                                      ),
-                                      const Center(
-                                        child: Icon(
-                                          Icons.add,
-                                          size: 25,
-                                          color: Colors.white,
-                                          shadows: [Shadow(blurRadius: 3)],
+                                        const Center(
+                                          child: Icon(
+                                            Icons.add,
+                                            size: 25,
+                                            color: Colors.white,
+                                            shadows: [Shadow(blurRadius: 3)],
+                                          ),
                                         ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
-          ),
-          gap(10),
-          hint(
-            data['uncertain'] == true
-                ? tr(
-                    'راجع الحدود، بعض الحواف غير واضحة.',
-                    'Check the edges. Some borders are uncertain.',
-                  )
-                : tr(
-                    'اسحب الزوايا أو منتصف الضلع، أو استخدم الأسهم.',
-                    'Drag a corner or edge handle, or use the arrows.',
-                  ),
-          ),
-          gap(10),
-          Row(
-            children: [
-              for (final (icon, label, fn)
-                  in <(IconData, String, VoidCallback)>[
-                    (
-                      Icons.crop_free_rounded,
-                      tr('تلقائي', 'Auto'),
-                      () => change(adjusted('auto')),
+            gap(10),
+            hint(
+              data['uncertain'] == true
+                  ? tr(
+                      'راجع الحدود، بعض الحواف غير واضحة.',
+                      'Check the edges. Some borders are uncertain.',
+                    )
+                  : tr(
+                      'اسحب الزوايا أو منتصف الضلع، أو استخدم الأسهم.',
+                      'Drag a corner or edge handle, or use the arrows.',
                     ),
-                    (
-                      Icons.layers_outlined,
-                      tr('بديل', 'Alt'),
-                      () => change(adjusted('alternate')),
-                    ),
-                    (
-                      Icons.fit_screen_outlined,
-                      tr('كاملة', 'Full'),
-                      () => change(fullQuad),
-                    ),
-                    (
-                      Icons.rotate_right,
-                      tr('تدوير', 'Rotate'),
-                      () => setState(() {
-                        record();
-                        turns = (turns + 1) % 4;
-                        corners = rotateQuad(corners);
-                      }),
-                    ),
-                  ])
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 3),
-                    child: Material(
-                      color: app.fill,
-                      borderRadius: BorderRadius.circular(14),
-                      child: InkWell(
-                        onTap: fn,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 9),
-                          child: Column(
-                            children: [
-                              Icon(icon, size: 23),
-                              gap(3),
-                              hint(label),
-                            ],
+            ),
+            gap(10),
+            Row(
+              children: [
+                for (final (icon, label, fn)
+                    in <(IconData, String, VoidCallback)>[
+                      (
+                        Icons.crop_free_rounded,
+                        tr('تلقائي', 'Auto'),
+                        () => chooseOne(adjusted('auto')),
+                      ),
+                      (Icons.layers_outlined, tr('بديل', 'Alt'), chooseBounds),
+                      (
+                        Icons.fit_screen_outlined,
+                        tr('كاملة', 'Full'),
+                        () => change(fullQuad),
+                      ),
+                      (
+                        Icons.rotate_right,
+                        tr('تدوير', 'Rotate'),
+                        () => setState(() {
+                          record();
+                          turns = (turns + 1) % 4;
+                          corners = rotateQuad(corners);
+                        }),
+                      ),
+                    ])
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 3),
+                      child: Material(
+                        color: app.fill,
+                        borderRadius: BorderRadius.circular(14),
+                        child: InkWell(
+                          onTap: fn,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 9),
+                            child: Column(
+                              children: [
+                                Icon(icon, size: 23),
+                                gap(3),
+                                hint(label),
+                              ],
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-            ],
-          ),
-          gap(6),
-          Directionality(
-            textDirection: TextDirection.ltr,
-            child: Row(
-              children: [
-                for (final (icon, delta) in [
-                  (Icons.arrow_left_rounded, const Offset(-1, 0)),
-                  (Icons.arrow_downward_rounded, const Offset(0, 1)),
-                  (Icons.arrow_upward_rounded, const Offset(0, -1)),
-                  (Icons.arrow_right_rounded, const Offset(1, 0)),
-                ])
-                  IconButton(
-                    onPressed: () =>
-                        change(moved(corners, active, delta * .002)),
-                    icon: Icon(icon),
-                  ),
-                const Spacer(),
-                hint(
-                  active < 4
-                      ? tr('زاوية ${active + 1}', 'Corner ${active + 1}')
-                      : tr('ضلع ${active - 3}', 'Side ${active - 3}'),
-                ),
               ],
             ),
-          ),
-        ],
-      ),
-    ),
-    bottomNavigationBar: bar([
-      Expanded(
-        child: action(
-          Icons.auto_fix_high_outlined,
-          tr('قص ومعالجة', 'Crop and enhance'),
-          process,
-          main: true,
+            gap(6),
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: Row(
+                children: [
+                  for (final (icon, delta) in [
+                    (Icons.arrow_left_rounded, const Offset(-1, 0)),
+                    (Icons.arrow_downward_rounded, const Offset(0, 1)),
+                    (Icons.arrow_upward_rounded, const Offset(0, -1)),
+                    (Icons.arrow_right_rounded, const Offset(1, 0)),
+                  ])
+                    IconButton(
+                      onPressed: () =>
+                          change(moved(corners, active, delta * .002)),
+                      icon: Icon(icon),
+                    ),
+                  const Spacer(),
+                  Flexible(
+                    child: hint(
+                      active < 4
+                          ? tr(
+                              [
+                                'أعلى اليسار',
+                                'أعلى اليمين',
+                                'أسفل اليمين',
+                                'أسفل اليسار',
+                              ][active],
+                              'Corner ${active + 1}',
+                            )
+                          : tr('ضلع ${active - 3}', 'Side ${active - 3}'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
-    ]),
+      bottomNavigationBar: bar([
+        Expanded(
+          flex: 2,
+          child: action(
+            Icons.auto_fix_high_outlined,
+            tr('قص ومعالجة', 'Crop and enhance'),
+            process,
+            main: true,
+          ),
+        ),
+        gap(8),
+        Expanded(
+          child: action(
+            Icons.undo,
+            tr('تراجع', 'Undo'),
+            history.isEmpty ? null : undo,
+          ),
+        ),
+      ]),
+    ),
   );
 }
 
@@ -659,235 +830,4 @@ class CropLines extends CustomPainter {
 
   @override
   bool shouldRepaint(CropLines old) => true;
-}
-
-class Enhance extends StatefulWidget {
-  final Data item;
-  const Enhance(this.item, {super.key});
-  @override
-  State<Enhance> createState() => _EnhanceState();
-}
-
-class _EnhanceState extends State<Enhance> {
-  late int mode =
-      widget.item['mode'] ??
-      (app.options['enhance'] != false && widget.item['blue'] == true ? 3 : 0);
-  late List<int> strength = List<int>.from(
-    widget.item['strength'] ??
-        (app.options['enhance'] == false ? [0, 0, 0, 0] : app.strength),
-  );
-  bool compare = false, processing = true, error = false;
-  Uint8List? before, after;
-  Timer? timer;
-  int ticket = 0;
-  Data args() => {
-    for (final key in [
-      'id',
-      'category',
-      'title',
-      'index',
-      'source',
-      'quad',
-      'turns',
-    ])
-      key: widget.item[key],
-    'mode': mode,
-    'strength': [...strength],
-  };
-  @override
-  void initState() {
-    super.initState();
-    preview();
-  }
-
-  @override
-  void dispose() {
-    timer?.cancel();
-    super.dispose();
-  }
-
-  void preview() {
-    timer?.cancel();
-    final generation = ++ticket;
-    processing = true;
-    timer = Timer(const Duration(milliseconds: 135), () async {
-      try {
-        final result = await invoke('process', args());
-        if (mounted && generation == ticket)
-          setState(() {
-            before = result['before'];
-            after = result['after'];
-            processing = false;
-            error = false;
-          });
-      } catch (e) {
-        if (mounted && generation == ticket)
-          setState(() {
-            processing = false;
-            error = true;
-          });
-      }
-    });
-  }
-
-  void update(VoidCallback fn) {
-    setState(() {
-      fn();
-      preview();
-    });
-  }
-
-  Future<void> save() async {
-    final doc = await work(
-      () async => Doc(asMap(await invoke('save', args()))),
-    );
-    if (mounted && doc != null) Navigator.pop(context, doc);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final image = compare ? before : after;
-    return PopScope(
-      canPop: !app.busy,
-      child: Scaffold(
-        appBar: AppBar(
-          title: heading(tr('تحسين الصورة', 'Enhance scan')),
-          actions: [
-            TextButton(
-              onPressed: () => update(() {
-                mode = 0;
-                strength = [0, 0, 0, 0];
-              }),
-              child: Text(tr('الأصل', 'Original')),
-            ),
-          ],
-        ),
-        body: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            GestureDetector(
-              onTapDown: (_) => setState(() => compare = true),
-              onTapUp: (_) => setState(() => compare = false),
-              onTapCancel: () => setState(() => compare = false),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: app.surface,
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                height: MediaQuery.sizeOf(context).height * .32,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    if (image != null)
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(17),
-                        child: Image.memory(
-                          image,
-                          fit: BoxFit.contain,
-                          gaplessPlayback: true,
-                        ),
-                      ),
-                    if (processing)
-                      const Center(child: CircularProgressIndicator()),
-                    if (error)
-                      Center(
-                        child: action(
-                          Icons.refresh,
-                          tr('إعادة المحاولة', 'Retry'),
-                          () => update(() {}),
-                        ),
-                      ),
-                    if (compare)
-                      Align(
-                        alignment: Alignment.topCenter,
-                        child: Chip(label: Text(tr('قبل المعالجة', 'Before'))),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            gap(8),
-            Center(
-              child: hint(
-                tr(
-                  'اضغط مطوّلًا على الصورة لمقارنتها بالأصل',
-                  'Press and hold to compare with original',
-                ),
-              ),
-            ),
-            if (widget.item['soft'] == true)
-              Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: Text(
-                  tr(
-                    'قد تكون التفاصيل ضبابية. تأكّد من وضوح الأرقام قبل الحفظ.',
-                    'Details may be blurry. Check readability before saving.',
-                  ),
-                  style: TextStyle(color: app.color),
-                ),
-              ),
-            gap(),
-            Wrap(
-              spacing: 7,
-              runSpacing: 5,
-              children: [
-                for (final (i, label) in [
-                  tr('طبيعي', 'Natural'),
-                  tr('محسّن', 'Vivid'),
-                  tr('رمادي', 'Grey'),
-                  tr('توازن اللون', 'Balance'),
-                ].indexed)
-                  ChoiceChip(
-                    label: Text(label),
-                    selected: mode == i,
-                    onSelected: (_) => update(() => mode = i),
-                  ),
-              ],
-            ),
-            gap(),
-            panel(
-              Column(
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: heading(tr('المعالجة', 'Processing'), size: 16),
-                      ),
-                      TextButton(
-                        onPressed: () => update(() {
-                          strength = app.strength;
-                          mode = widget.item['blue'] == true ? 3 : 0;
-                        }),
-                        child: Text(tr('تلقائي', 'Auto')),
-                      ),
-                    ],
-                  ),
-                  sliders(strength, (i, v) => update(() => strength[i] = v)),
-                ],
-              ),
-            ),
-          ],
-        ),
-        bottomNavigationBar: bar([
-          Expanded(
-            child: action(
-              Icons.crop,
-              tr('الحدود', 'Crop'),
-              () => Navigator.pop(context),
-            ),
-          ),
-          gap(9),
-          Expanded(
-            flex: 2,
-            child: action(
-              Icons.check,
-              tr('حفظ الصورة', 'Save scan'),
-              error || processing ? null : save,
-              main: true,
-            ),
-          ),
-        ]),
-      ),
-    );
-  }
 }

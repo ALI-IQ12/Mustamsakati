@@ -4,20 +4,21 @@ import java.util.Arrays;
 
 final class ScanProcessing {
     enum ColorMode {
-        ORIGINAL("طبيعي"), ENHANCED("محسّن"), GREY("رمادي"), BALANCED("توازن اللون");
+        ORIGINAL("طبيعي"), ENHANCED("محسّن"), GREY("رمادي"), BALANCED("توازن اللون"), MONO("أبيض وأسود");
         final String label;
         ColorMode(String label) { this.label = label; }
     }
 
-    record Settings(int scanner, int shadows, int haze, int spots) {
+    record Settings(int scanner, int shadows, int haze, int spots, int color, int clarity) {
+        Settings(int scanner,int shadows,int haze,int spots) {this(scanner,shadows,haze,spots,0,0);}
         Settings {
-            if (!valid(scanner) || !valid(shadows) || !valid(haze) || !valid(spots)) {
+            if (!valid(scanner) || !valid(shadows) || !valid(haze) || !valid(spots) || !valid(color) || !valid(clarity)) {
                 throw new IllegalArgumentException("Processing strength out of range");
             }
         }
 
         private static boolean valid(int amount) { return amount >= 0 && amount <= 100; }
-        boolean enabled() { return scanner != 0 || shadows != 0 || haze != 0 || spots != 0; }
+        boolean enabled() { return scanner != 0 || shadows != 0 || haze != 0 || spots != 0 || color != 0 || clarity != 0; }
     }
 
     static final Settings OFF = new Settings(0, 0, 0, 0);
@@ -48,10 +49,11 @@ final class ScanProcessing {
                     float colorProtection = Math.max(.12f, 1f - color / 83f);
                     delta += lights.lift(x, y) * inkProtection * colorProtection * settings.shadows() / 100f;
                 }
-                if (settings.haze() != 0 || settings.spots() != 0) {
+                if (settings.haze() != 0 || settings.spots() != 0 || settings.clarity() != 0) {
                     int left = Math.max(0, x - 1), right = Math.min(width - 1, x + 1);
                     int a = luma(above[x]), b = luma(below[x]), c = luma(current[left]), d = luma(current[right]);
                     float middle = (a + b + c + d) * .25f;
+                    delta += Math.max(-18,Math.min(18,(value-middle)*.65f))*settings.clarity()/100f;
                     if (settings.haze() != 0) {
                         float midtone = Math.max(0f, 1f - Math.abs(value - 140) / 100f);
                         float detail = Math.max(-14f, Math.min(14f, value - middle));
@@ -66,6 +68,11 @@ final class ScanProcessing {
                             delta += Math.max(-10f, Math.min(10f, distance * .65f)) * settings.spots() / 100f;
                         }
                     }
+                }
+                if (settings.color()!=0) {
+                    float saturation=settings.color()*.0025f;
+                    int r=channel((pixel>>16)&255,value,saturation),g=channel((pixel>>8)&255,value,saturation),b=channel(pixel&255,value,saturation);
+                    pixel=0xff000000 | r<<16 | g<<8 | b;
                 }
                 output[x] = shift(pixel, Math.round(delta));
             }
@@ -82,6 +89,24 @@ final class ScanProcessing {
     private static boolean quietDiagonals(int[] above, int[] below, int x, float middle) {
         return Math.abs(luma(above[x - 1]) - middle) <= 7 && Math.abs(luma(above[x + 1]) - middle) <= 7
                 && Math.abs(luma(below[x - 1]) - middle) <= 7 && Math.abs(luma(below[x + 1]) - middle) <= 7;
+    }
+
+    private static int channel(int c,int base,float gain) {
+        return Math.max(0,Math.min(255,Math.round(c+gain*(c-base))));
+    }
+    static void monochrome(int w,int h,Raster raster) {
+        int[] line=new int[w], hist=new int[256];
+        for(int y=0;y<h;y+=2){raster.read(y,line);for(int x=0;x<w;x+=2)hist[luma(line[x])]++;}
+        long n=0,total=0;for(int i=0;i<256;i++){n+=hist[i];total+=(long)i*hist[i];}
+        long sum=0,count=0;double best=0;int threshold=150;
+        for(int i=0;i<255;i++){
+            count+=hist[i];sum+=(long)i*hist[i];
+            if(count==0||count==n)continue;
+            double d=(double)sum/count-(double)(total-sum)/(n-count);
+            double score=d*d*count*(n-count);
+            if(score>best){best=score;threshold=Math.min(197,Math.max(80,i));}
+        }
+        for(int y=0;y<h;y++){raster.read(y,line);for(int x=0;x<w;x++)line[x]=luma(line[x])<=threshold?0xff000000:0xffffffff;raster.write(y,line);}
     }
 
     private static int shift(int pixel, int requested) {

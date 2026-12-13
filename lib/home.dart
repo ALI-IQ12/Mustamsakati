@@ -60,7 +60,7 @@ class Home extends StatelessWidget {
               ),
               IconButton(
                 tooltip: tr('الأرشيف', 'Archive'),
-                onPressed: () => libraryView('pdf'),
+                onPressed: () => libraryView('docs'),
                 icon: const Icon(Icons.inventory_2_outlined),
               ),
               gap(4),
@@ -76,7 +76,7 @@ class Home extends StatelessWidget {
                   smallTool(
                     Icons.layers_outlined,
                     tr('عدة بطاقات', 'Batch'),
-                    () => beginScan('multi'),
+                    batchMenu,
                   ),
                   gap(7),
                   smallTool(
@@ -116,41 +116,43 @@ class Home extends StatelessWidget {
               ),
               gap(8),
               if (docs.isEmpty)
-                panel(
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 24),
-                    child: Column(
-                      children: [
-                        Icon(
-                          Icons.add_photo_alternate_outlined,
-                          size: 43,
-                          color: app.color,
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 51,
+                    horizontal: 15,
+                  ),
+                  child: Column(
+                    children: [
+                      Icon(Icons.crop_free, size: 54, color: app.color),
+                      gap(),
+                      heading(
+                        tr('ابدأ بمستمسكك الأول', 'Start your first scan'),
+                        size: 18,
+                      ),
+                      gap(6),
+                      Text(
+                        tr(
+                          'صوّر البطاقة أو اخترها من المعرض، ثم راجع الحواف واحفظها.',
+                          'Capture or choose a photo, check the edges and save.',
                         ),
-                        gap(),
-                        heading(
-                          tr('أضف أول مستمسك', 'Add your first document'),
-                          size: 17,
-                        ),
-                        gap(6),
-                        Text(
-                          tr(
-                            'صوّر البطاقة أو اخترها من المعرض. نرتّب الوجهين جنبًا إلى جنب بحجمهما الطبيعي.',
-                            'Use your camera or gallery. Both sides print together at actual size.',
-                          ),
-                          style: TextStyle(color: app.sub, height: 1.6),
-                          textAlign: TextAlign.center,
-                        ),
-                        gap(18),
-                        action(
-                          Icons.add_rounded,
-                          tr('إضافة مستمسك', 'Add document'),
-                          () => beginScan('choose'),
-                        ),
-                      ],
-                    ),
+                        style: TextStyle(color: app.sub, height: 1.6),
+                        textAlign: TextAlign.center,
+                      ),
+                      gap(18),
+                      action(
+                        Icons.image_outlined,
+                        tr('تجربة النماذج', 'Try samples'),
+                        loadSamples,
+                      ),
+                    ],
                   ),
                 ),
               for (final d in docs) ...[documentPanel(d), gap()],
+              if (docs.any((d) => app.ids('demo').contains(d.id)))
+                TextButton(
+                  onPressed: removeSamples,
+                  child: Text(tr('إزالة النماذج التجريبية', 'Remove samples')),
+                ),
               if (docs.isNotEmpty) ...[
                 action(
                   Icons.add,
@@ -179,39 +181,41 @@ class Home extends StatelessWidget {
               ],
             ],
           ),
-          bottomNavigationBar: bar([
-            Expanded(
-              flex: 10,
-              child: action(
-                Icons.visibility_outlined,
-                tr('معاينة', 'Preview'),
-                app.queue.isEmpty ? null : () => output('preview'),
-              ),
-            ),
-            gap(8),
-            Expanded(
-              flex: 11,
-              child: action(
-                Icons.print_outlined,
-                tr('طباعة', 'Print'),
-                app.queue.isEmpty ? null : () => output('print'),
-                main: true,
-              ),
-            ),
-            gap(8),
-            IconButton.filledTonal(
-              tooltip: tr('حفظ PDF', 'Save PDF'),
-              style: IconButton.styleFrom(
-                backgroundColor: app.fill,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                minimumSize: const Size(48, 50),
-              ),
-              onPressed: app.queue.isEmpty ? null : () => output('save'),
-              icon: const Icon(Icons.file_download_outlined),
-            ),
-          ]),
+          bottomNavigationBar: docs.isEmpty
+              ? null
+              : bar([
+                  Expanded(
+                    flex: 10,
+                    child: action(
+                      Icons.visibility_outlined,
+                      tr('معاينة', 'Preview'),
+                      app.queue.isEmpty ? null : () => output('preview'),
+                    ),
+                  ),
+                  gap(8),
+                  Expanded(
+                    flex: 11,
+                    child: action(
+                      Icons.print_outlined,
+                      tr('طباعة', 'Print'),
+                      app.queue.isEmpty ? null : () => output('print'),
+                      main: true,
+                    ),
+                  ),
+                  gap(8),
+                  IconButton.filledTonal(
+                    tooltip: tr('حفظ PDF', 'Save PDF'),
+                    style: IconButton.styleFrom(
+                      backgroundColor: app.fill,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      minimumSize: const Size(48, 50),
+                    ),
+                    onPressed: app.queue.isEmpty ? null : () => output('save'),
+                    icon: const Icon(Icons.download_for_offline_outlined),
+                  ),
+                ]),
         ),
       );
     },
@@ -448,8 +452,13 @@ Widget documentPanel(Doc d) {
             ),
             gap(10),
             Expanded(
-              child: InkWell(onTap: toggle, child: heading(d.name, size: 16)),
+              child: InkWell(
+                onTap: () => editDoc(d, 0),
+                child: heading(d.name, size: 16),
+              ),
             ),
+            if (app.ids('demo').contains(d.id)) hint(tr('نموذج', 'Demo')),
+            if (copies(d) > 1) hint('×${copies(d)}'),
             if (app.ids('fav').contains(d.id))
               Icon(Icons.star_rounded, size: 20, color: app.color),
             IconButton(
@@ -518,7 +527,7 @@ Widget documentPanel(Doc d) {
                           children: [
                             if (n < d.pages.length)
                               Icon(
-                                Icons.edit_outlined,
+                                Icons.edit_square,
                                 color: app.color,
                                 size: 14,
                               ),
@@ -595,8 +604,32 @@ Future<void> sortDocs() async {
             },
             itemBuilder: (context, i) => ListTile(
               key: ValueKey(order[i].id),
-              leading: Text('${i + 1}'),
-              title: Text(order[i].name),
+              leading: thumbnail(order[i], width: 46),
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                order[i].name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: Row(
+                children: [
+                  for (final diff in [-1, 1])
+                    IconButton(
+                      tooltip: diff < 0
+                          ? tr('تحريك للأعلى', 'Move up')
+                          : tr('تحريك للأسفل', 'Move down'),
+                      icon: Icon(
+                        diff < 0 ? Icons.arrow_upward : Icons.arrow_downward,
+                        size: 20,
+                      ),
+                      onPressed: i + diff < 0 || i + diff >= order.length
+                          ? null
+                          : () => update(
+                              () => order.insert(i + diff, order.removeAt(i)),
+                            ),
+                    ),
+                ],
+              ),
               trailing: ReorderableDragStartListener(
                 index: i,
                 child: const Padding(
@@ -626,10 +659,30 @@ Future<void> docMenu(Doc d) async {
     () => d.name,
     (c) => Column(
       children: [
+        if (d.card && d.pages.length <= 2) ...[
+          for (int i = 0; i < d.pages.length; i++)
+            tile(
+              Icons.crop_rounded,
+              tr('تعديل ${d.face(i)}', 'Edit ${d.face(i)}'),
+              () => Navigator.pop(c, 'face$i'),
+            ),
+          if (d.pages.length == 2)
+            tile(
+              Icons.swap_horiz,
+              tr('تبديل الوجهين', 'Swap sides'),
+              () => Navigator.pop(c, 'swap'),
+            ),
+        ] else
+          tile(
+            Icons.crop_rounded,
+            tr('تعديل القص والمعالجة', 'Edit crop and processing'),
+            () => Navigator.pop(c, 'edit'),
+          ),
         tile(
-          Icons.crop_rounded,
-          tr('تعديل القص والمعالجة', 'Edit crop and processing'),
-          () => Navigator.pop(c, 'edit'),
+          Icons.copy_all_outlined,
+          tr('عدد النسخ', 'Copies'),
+          () => Navigator.pop(c, 'copies'),
+          end: Text('${copies(d)}'),
         ),
         tile(
           Icons.add_a_photo_outlined,
@@ -643,7 +696,7 @@ Future<void> docMenu(Doc d) async {
         ),
         tile(
           Icons.edit_outlined,
-          tr('تعديل الاسم', 'Rename'),
+          tr('الاسم والنوع والمجلد', 'Document details'),
           () => Navigator.pop(c, 'rename'),
         ),
         if (d.card)
@@ -669,7 +722,16 @@ Future<void> docMenu(Doc d) async {
       ],
     ),
   );
-  if (choice == 'edit' || choice == 'replace') {
+  if (choice == 'copies') {
+    await countCopies(d);
+  } else if (choice == 'swap') {
+    await work(() async {
+      await invoke('swap', {'id': d.id});
+      await app.load();
+    });
+  } else if (choice == 'face0' || choice == 'face1') {
+    await editDoc(d, choice == 'face0' ? 0 : 1);
+  } else if (choice == 'edit' || choice == 'replace') {
     final i = d.pages.length == 1
         ? 0
         : await sheet<int>(
@@ -695,15 +757,7 @@ Future<void> docMenu(Doc d) async {
   } else if (choice == 'add') {
     await addFace(d);
   } else if (choice == 'rename') {
-    final title = await input(
-      tr('اسم المستمسك', 'Document name'),
-      initial: d.title,
-    );
-    if (title != null)
-      await work(() async {
-        await invoke('rename', {'id': d.id, 'title': title});
-        await app.load();
-      });
+    await details(d);
   } else if (choice == 'size') {
     await resize(d);
   } else if (choice == 'fav') {

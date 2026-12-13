@@ -29,6 +29,13 @@ Widget paperControls() {
       ),
       gap(8),
       hint(
+        '${opt['format'] == 'A5'
+            ? '210 × 148'
+            : opt['format'] == 'Letter'
+            ? '215.9 × 279.4'
+            : '210 × 297'} ${tr('مم', 'mm')} · ${tr('البطاقة القياسية', 'Standard card')} 85.60 × 53.98',
+      ),
+      hint(
         tr(
           'اطبع بالحجم الفعلي ١٠٠٪ للحفاظ على قياس البطاقة.',
           'Print at actual size (100%) to preserve dimensions.',
@@ -72,21 +79,26 @@ Widget paperControls() {
             app.set(k, v);
           },
         ),
-      tile(
-        Icons.branding_watermark_outlined,
-        tr('علامة مائية اختيارية', 'Optional watermark'),
-        () async {
-          final value = await input(
-            tr('العلامة المائية', 'Watermark'),
-            initial: opt['water'],
-            optional: true,
-          );
-          if (value != null)
-            app.set('water', String.fromCharCodes(value.runes.take(44)));
+      TextFormField(
+        key: ValueKey(app.options['templateRevision'] ?? 0),
+        initialValue: opt['water'],
+        maxLength: 44,
+        decoration: InputDecoration(
+          labelText: tr('علامة مائية اختيارية', 'Optional watermark'),
+          hintText: tr('لغرض التقديم فقط', 'For submission only'),
+        ),
+        onChanged: (v) {
+          app.options['water'] = v;
+          app.persist();
         },
-        sub: opt['water'].isEmpty ? tr('دون علامة', 'None') : opt['water'],
-        end: const Icon(Icons.edit_outlined, size: 18),
       ),
+      if (templates.isEmpty)
+        hint(
+          tr(
+            'القوالب المحفوظة · لم تحفظ أي قالب بعد',
+            'Saved templates · None yet',
+          ),
+        ),
       if (templates.isNotEmpty)
         Wrap(
           spacing: 8,
@@ -96,6 +108,8 @@ Widget paperControls() {
                 label: Text(name),
                 onPressed: () {
                   app.options.addAll(asMap(templates[name]));
+                  app.options['templateRevision'] =
+                      (app.options['templateRevision'] ?? 0) + 1;
                   app.persist();
                 },
                 onDeleted: () {
@@ -121,53 +135,65 @@ Widget paperControls() {
   );
 }
 
-Future<void> paperSettings() => sheet(
-  () => tr('خيارات الطباعة', 'Print settings'),
-  (c) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      paperControls(),
-      gap(8),
-      for (final (value, label, desc) in [
-        (
-          'MIXED',
-          tr('حسب نوع المستمسك', 'Automatic'),
-          tr(
-            'البطاقات بقياسها الطبيعي، والعقود على كامل الصفحة.',
-            'Cards at actual size. Contracts fill a sheet.',
+Future<void> paperSettings({bool fromPreview = false}) async {
+  final show = await sheet<bool>(
+    () => tr('إعداد الورق', 'Paper settings'),
+    (c) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        paperControls(),
+        gap(8),
+        for (final (value, label, desc) in [
+          (
+            'MIXED',
+            tr('حسب نوع المستمسك', 'Automatic'),
+            tr(
+              'البطاقات بقياسها الطبيعي، والعقود على كامل الصفحة.',
+              'Cards at actual size. Contracts fill a sheet.',
+            ),
           ),
-        ),
-        (
-          'CARD',
-          tr('بطاقات متجاورة', 'Cards side by side'),
-          tr(
-            'قياس البطاقة القياسي 85.60 × 53.98 مم. تبقى العقود على صفحة مستقلة.',
-            '85.60 × 53.98 mm. Official documents keep their own page.',
+          (
+            'CARD',
+            tr('بطاقات متجاورة', 'Cards side by side'),
+            tr(
+              'قياس البطاقة القياسي 85.60 × 53.98 مم. تبقى العقود على صفحة مستقلة.',
+              '85.60 × 53.98 mm. Official documents keep their own page.',
+            ),
           ),
-        ),
-        (
-          'A4',
-          tr('كل صورة بصفحة', 'One image per page'),
-          tr(
-            'تكبير كل صورة مع الحفاظ على نسبها.',
-            'Fit images to the page without distortion.',
+          (
+            'A4',
+            tr('كل صورة بصفحة', 'One image per page'),
+            tr(
+              'تكبير كل صورة مع الحفاظ على نسبها.',
+              'Fit images to the page without distortion.',
+            ),
           ),
+        ])
+          tile(
+            Icons.description_outlined,
+            label,
+            () => app.set('layout', value),
+            sub: desc,
+            end: (app.options['layout'] ?? 'MIXED') == value
+                ? Icon(Icons.check_circle, color: app.color)
+                : null,
+          ),
+        gap(10),
+        action(
+          Icons.visibility_outlined,
+          app.queue.isNotEmpty
+              ? tr('معاينة الورقة', 'Preview sheet')
+              : tr('تم', 'Done'),
+          () => Navigator.pop(c, true),
+          main: true,
         ),
-      ])
-        tile(
-          Icons.description_outlined,
-          label,
-          () => app.set('layout', value),
-          sub: desc,
-          end: (app.options['layout'] ?? 'MIXED') == value
-              ? Icon(Icons.check_circle, color: app.color)
-              : null,
-        ),
-      gap(10),
-      action(Icons.done, tr('تم', 'Done'), () => Navigator.pop(c), main: true),
-    ],
-  ),
-);
+      ],
+    ),
+  );
+  if (show == true && !fromPreview && app.queue.isNotEmpty)
+    await output('preview');
+}
+
 Future<void> resize(Doc doc) async {
   double? width = doc.width, height = doc.height;
   await sheet(
@@ -248,7 +274,10 @@ Future<Data?> generate({
   if (list.isEmpty) return null;
   return work(
     () => invoke('pdf', {
-      'ids': list.map((d) => d.id).toList(),
+      'ids': [
+        for (final d in list)
+          for (int i = 0; i < copies(d); i++) d.id,
+      ],
       ...printOptions,
       'title': title ?? list.first.name,
       'archive': archive,
@@ -352,122 +381,183 @@ class Preview extends StatefulWidget {
 }
 
 class _PreviewState extends State<Preview> {
-  int index = 0;
-  Data? rendered;
-  bool error = false;
+  late Data pdf = widget.pdf;
+  Data? first;
+  Future<Data>? request;
+  bool stale = false;
   @override
   void initState() {
     super.initState();
-    load(0);
+    load();
   }
 
-  Future<void> load(int i) async {
-    setState(() {
-      rendered = null;
-      error = false;
-      index = i;
+  void load() {
+    final path = pdf['path'];
+    first = null;
+    request = renderPage(path, 0).then((result) {
+      if (mounted && pdf['path'] == path) setState(() => first = result);
+      return result;
     });
-    try {
-      final data = asMap(
-        await invoke('renderPdf', {'index': i, 'path': widget.pdf['path']}),
-      );
-      if (mounted) setState(() => rendered = data);
-    } catch (e) {
-      if (mounted) setState(() => error = true);
-    }
   }
 
   @override
-  Widget build(BuildContext c) {
-    final count = rendered?['count'] ?? widget.pdf['count'] ?? 1;
+  void dispose() {
+    if (pdf['path'] != widget.pdf['path'])
+      unawaited(invoke('discard', {'path': pdf['path']}));
+    super.dispose();
+  }
+
+  Future<void> configure() async {
+    final previous = jsonEncode(printOptions);
+    await paperSettings(fromPreview: true);
+    if (!mounted || !stale && previous == jsonEncode(printOptions)) return;
+    final revised = await generate();
+    if (!mounted) {
+      if (revised != null) await invoke('discard', {'path': revised['path']});
+      return;
+    }
+    if (revised == null) {
+      setState(() => stale = true);
+      return;
+    }
+    final old = pdf['path'];
+    setState(() {
+      stale = false;
+      pdf = revised;
+      load();
+    });
+    if (old != widget.pdf['path']) await invoke('discard', {'path': old});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final count = first?['count'] ?? pdf['count'] ?? 1;
     return Scaffold(
       appBar: AppBar(
-        title: heading(tr('معاينة الطباعة', 'Print preview')),
+        title: heading(tr('معاينة الطباعة', 'Print preview'), size: 18),
         actions: [
-          IconButton(
-            tooltip: tr('الرئيسية', 'Home'),
-            onPressed: () => Navigator.popUntil(c, (r) => r.isFirst),
-            icon: const Icon(Icons.home_outlined),
-          ),
+          if (widget.current)
+            IconButton(
+              tooltip: tr('إعداد الورق', 'Paper settings'),
+              onPressed: configure,
+              icon: const Icon(Icons.tune),
+            ),
         ],
       ),
       body: Column(
         children: [
-          Expanded(
-            child: Center(
-              child: error
-                  ? Text(tr('تعذّر فتح الملف.', 'Unable to open PDF.'))
-                  : rendered == null
-                  ? const CircularProgressIndicator()
-                  : InteractiveViewer(
-                      key: ValueKey(index),
-                      maxScale: 6,
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Image.memory(
-                          rendered!['image'],
-                          fit: BoxFit.contain,
-                        ),
-                      ),
-                    ),
-            ),
-          ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              IconButton(
-                onPressed: rendered != null && index > 0
-                    ? () => load(index - 1)
-                    : null,
-                icon: const Icon(Icons.chevron_left),
-              ),
-              Text('${index + 1} / $count'),
-              IconButton(
-                onPressed: rendered != null && index + 1 < count
-                    ? () => load(index + 1)
-                    : null,
-                icon: const Icon(Icons.chevron_right),
-              ),
-            ],
-          ),
           hint(
-            tr(
-              'للطباعة بالقياس الطبيعي اختر الحجم الفعلي ١٠٠٪',
-              'Print at actual size, 100%',
+            '${first?['format'] ?? pdf['format'] ?? ''} · ${tr('عدد الصفحات', 'Pages')} $count',
+          ),
+          Expanded(
+            child: stale
+                ? Center(
+                    child: action(
+                      Icons.refresh,
+                      tr('تحديث المعاينة', 'Retry preview'),
+                      configure,
+                    ),
+                  )
+                : ListView.builder(
+                    key: ValueKey(pdf['path']),
+                    itemCount: count,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 13,
+                      vertical: 18,
+                    ),
+                    itemBuilder: (c, i) => PdfSheet(
+                      pdf['path'],
+                      i,
+                      first: i == 0 ? request : null,
+                    ),
+                  ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(8),
+            child: hint(
+              tr(
+                'للطباعة بالقياس الطبيعي اختر الحجم الفعلي ١٠٠٪',
+                'Print at actual size, 100%',
+              ),
             ),
           ),
-          gap(),
         ],
       ),
       bottomNavigationBar: bar([
         Expanded(
           child: action(
-            Icons.save_alt,
-            'PDF',
-            () => widget.current ? output('save') : downloadPdf(widget.pdf),
-          ),
-        ),
-        gap(10),
-        Expanded(
-          child: action(
             Icons.print_outlined,
             tr('طباعة', 'Print'),
-            rendered == null
+            first == null || stale
                 ? null
                 : () => widget.current
                       ? output('print')
                       : printNow({
-                          ...widget.pdf,
+                          ...pdf,
                           'count': count,
-                          'landscape': rendered!['landscape'],
-                          'format': rendered!['format'],
+                          'landscape': first!['landscape'],
+                          'format': first!['format'],
                         }),
             main: true,
           ),
         ),
+        gap(7),
+        Expanded(
+          child: action(
+            Icons.save_alt,
+            'PDF',
+            stale
+                ? null
+                : () => widget.current ? output('save') : downloadPdf(pdf),
+          ),
+        ),
+        gap(7),
+        IconButton(
+          tooltip: tr('الرئيسية', 'Home'),
+          onPressed: () => Navigator.popUntil(context, (r) => r.isFirst),
+          icon: const Icon(Icons.home_outlined),
+        ),
       ]),
     );
   }
+}
+
+Future<Data> renderPage(String path, int i) async =>
+    asMap(await invoke('renderPdf', {'path': path, 'index': i}));
+
+class PdfSheet extends StatefulWidget {
+  final String path;
+  final int index;
+  final Future<Data>? first;
+  const PdfSheet(this.path, this.index, {this.first, super.key});
+  @override
+  State<PdfSheet> createState() => _PdfSheetState();
+}
+
+class _PdfSheetState extends State<PdfSheet> {
+  late final image = widget.first ?? renderPage(widget.path, widget.index);
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Data>(
+    future: image,
+    builder: (c, r) {
+      if (r.hasError)
+        return Center(
+          child: Text(tr('تعذّر فتح الملف.', 'Cannot preview this file.')),
+        );
+      if (!r.hasData)
+        return const AspectRatio(
+          aspectRatio: .71,
+          child: Center(child: CircularProgressIndicator()),
+        );
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 18),
+        child: InteractiveViewer(
+          maxScale: 6,
+          child: Image.memory(r.data!['image'], fit: BoxFit.contain),
+        ),
+      );
+    },
+  );
 }
 
 Future<void> libraryView(String kind) async {
@@ -483,35 +573,63 @@ class Archive extends StatefulWidget {
 
 class _ArchiveState extends State<Archive> {
   String search = '';
+  late String kind = widget.kind;
   bool matches(String title) =>
       title.toLowerCase().contains(search.toLowerCase().trim());
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: app,
     builder: (context, _) {
-      final pdf = widget.kind == 'pdf', trash = widget.kind == 'trash';
+      final pdf = kind == 'pdf', trash = kind == 'trash';
       final list = app.pdfs.where((m) => matches(m['title'])).toList();
       final items = app.docs
           .where(
             (d) =>
-                app.ids(widget.kind).contains(d.id) &&
+                (kind == 'docs' ||
+                    kind.startsWith('folder:') &&
+                        folder(d) == kind.substring(7) ||
+                    app.ids(kind).contains(d.id)) &&
                 (trash || !app.ids('trash').contains(d.id)) &&
                 matches(d.name),
           )
           .toList();
       return Scaffold(
         appBar: AppBar(
-          title: heading(
-            pdf
-                ? tr('الأرشيف', 'Archive')
-                : trash
-                ? tr('سلة المحذوفات', 'Trash')
-                : tr('المفضلة', 'Favorites'),
-          ),
+          title: heading(tr('أرشيف المستمسكات', 'Archive'), size: 18),
+          actions: [
+            IconButton(
+              tooltip: tr('إضافة مجلد', 'New folder'),
+              onPressed: makeFolder,
+              icon: const Icon(Icons.create_new_folder_outlined),
+            ),
+          ],
         ),
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final (key, label) in [
+                    ('docs', tr('الكل', 'All')),
+                    ('pdf', 'PDF'),
+                    ('fav', tr('المفضلة', 'Favorites')),
+                    ('trash', tr('السلة', 'Trash')),
+                    for (final name in folders) ('folder:$name', name),
+                  ])
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 7),
+                      child: ChoiceChip(
+                        label: Text(label),
+                        selected: kind == key,
+                        onSelected: (_) => setState(() => kind = key),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            gap(),
             TextField(
               decoration: InputDecoration(
                 prefixIcon: const Icon(Icons.search),
@@ -549,7 +667,7 @@ class _ArchiveState extends State<Archive> {
             else
               for (final d in items) ...[
                 if (!trash)
-                  documentPanel(d)
+                  archiveItem(d)
                 else
                   panel(
                     Column(

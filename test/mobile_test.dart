@@ -68,7 +68,8 @@ void main() {
       await app.init();
       await tester.pumpWidget(const Mustamsakati());
       await tester.pumpAndSettle();
-      expect(find.text('طباعة'), findsOneWidget);
+      expect(find.text('طباعة'), findsNothing);
+      expect(find.text('تجربة النماذج'), findsOneWidget);
       expect(find.text('المعرض'), findsOneWidget);
       expect(app.icon, 'graphite');
       expect(find.byKey(const ValueKey('printer-graphite')), findsOneWidget);

@@ -49,7 +49,7 @@ public final class MainActivity extends FlutterActivity {
         try {
             switch (call.method) {
                 case "settings" -> reply.success(Map.of("icon", LauncherIcon.selected(this),
-                        "options",prefs().getString("flutter_options","{}"),
+                        "pass",getSharedPreferences("archiveGate",MODE_PRIVATE).contains("hash"),"options",prefs().getString("flutter_options","{}"),
                         "font",AppTypography.family(this).name(),"size",AppTypography.size(this),
                         "english",UiLanguage.isEnglish(this),
                         "secure",prefs().getBoolean("secure_screen",true),
@@ -79,6 +79,9 @@ public final class MainActivity extends FlutterActivity {
                             startActivityForResult(new Intent(this,CameraCaptureActivity.class)
                                 .putExtra(CameraCaptureActivity.OUTPUT,cameraOutput.getName())
                                 .putExtra(CameraCaptureActivity.CARD,card)
+                                .putExtra("steady",Boolean.TRUE.equals(call.argument("steady")))
+                                .putExtra("burst",Boolean.TRUE.equals(call.argument("burst")))
+                                .putExtra("buzz",Boolean.TRUE.equals(call.argument("buzz")))
                                 .putExtra(CameraCaptureActivity.TITLE,(String)call.argument("title"))
                                 .putExtra(CameraCaptureActivity.ACCENT,((Number)call.argument("accent")).intValue())
                                 .putExtra(CameraCaptureActivity.ASPECT,card ? 85.60f/53.98f:210f/297f),CAMERA);
@@ -89,7 +92,7 @@ public final class MainActivity extends FlutterActivity {
                         case "export" -> {
                             export=services.exportable(call.argument("path"));
                             startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
-                                .addCategory(Intent.CATEGORY_OPENABLE).setType(export.getName().endsWith(".pdf")
+                                .addCategory(Intent.CATEGORY_OPENABLE).setType(export.getName().endsWith(".jpg")?"image/jpeg":export.getName().endsWith(".pdf")
                                     ? "application/pdf":"application/octet-stream")
                                 .putExtra(Intent.EXTRA_TITLE,(String)call.argument("name")),EXPORT);
                         }

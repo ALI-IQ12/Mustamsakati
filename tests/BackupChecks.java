@@ -71,7 +71,7 @@ public final class BackupChecks {
             require(Arrays.equals(image, Files.readAllBytes(plainTarget.resolve("documents").resolve(ID).resolve("page-001.jpg"))),
                     "plain image bytes should round trip");
             PageEdit.Recipe recipe = new PageEdit.Recipe(Geometry.Quad.inset(), 1, ScanProcessing.ColorMode.ORIGINAL,
-                    new ScanProcessing.Settings(0, 44, 0, 8));
+                    new ScanProcessing.Settings(0, 44, 0, 8, 7, 21), java.util.List.of(new PageEdit.Mask(.2,.2,.4,.4)));
             PageEdit.Revision revision = new PageEdit.Revision(1, ID, ID, recipe);
             Files.delete(document.resolve("page-001.jpg"));
             Files.write(revision.image(document.toFile()).toPath(), new byte[]{8, 9});

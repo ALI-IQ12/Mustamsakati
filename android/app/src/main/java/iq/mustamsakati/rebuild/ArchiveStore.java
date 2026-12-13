@@ -63,7 +63,7 @@ final class ArchiveStore {
             List<File> pages = created ? List.of() : read(folder).pages();
             if (index >= pages.size()) throw new IOException("Page unavailable");
             int slot = index >= 0 ? PageEdit.slot(pages.get(index)) : pages.isEmpty() ? 1
-                    : PageEdit.slot(pages.get(pages.size() - 1)) + 1;
+                    : pages.stream().mapToInt(PageEdit::slot).max().orElse(0) + 1;
             if (index < 0 && (pages.size() >= 99 || slot > 999)) throw new IOException("Document page limit");
             if (created) {
                 long date = newestDate.updateAndGet(previous -> Math.max(System.currentTimeMillis(), previous + 1));
@@ -174,6 +174,16 @@ final class ArchiveStore {
         }
     }
 
+    void swap(Document d) throws IOException {
+        if(d.pages().size()!=2)throw new IOException("Two faces required");
+        File folder=new File(root,requireId(d.id()));
+        AtomicFile metadata=new AtomicFile(new File(folder,"document.json"));
+        try {
+            JSONObject data=new JSONObject(new String(metadata.readFully(),StandardCharsets.UTF_8));
+            writeMetadata(folder,d.title(),d.category(),d.member(),d.date(),d.cardSize(),!data.optBoolean("swapped"));
+        }catch(JSONException e){throw new IOException(e);}
+    }
+
     private Document read(File folder) throws IOException {
         AtomicFile metadata = new AtomicFile(new File(folder, "document.json"));
         File[] files = folder.listFiles((file, name) -> name.matches("page-[0-9]{3}\\.jpg|edit-[0-9]{3}\\.dat"));
@@ -193,14 +203,25 @@ final class ArchiveStore {
             double width = data.optDouble("cardWidth", CardSize.STANDARD.width());
             double height = data.optDouble("cardHeight", CardSize.STANDARD.height());
             CardSize size = CardSize.valid(width, height) ? new CardSize(width, height) : CardSize.STANDARD;
+            List<File> ordered=new ArrayList<>(pages.values());
+            if(data.optBoolean("swapped") && ordered.size()>=2)java.util.Collections.swap(ordered,0,1);
             return new Document(folder.getName(), data.getString("title"), data.getString("category"),
-                    data.optString("member", ""), data.getLong("date"), List.copyOf(pages.values()), size);
+                    data.optString("member", ""), data.getLong("date"), List.copyOf(ordered), size);
         } catch (JSONException invalid) {
             throw new IOException("Invalid archive metadata", invalid);
         }
     }
 
     private void writeMetadata(File folder, String title, String category, String member, long date, CardSize size) throws IOException {
+        AtomicFile target=new AtomicFile(new File(folder,"document.json"));
+        boolean swapped=false;
+        if(target.getBaseFile().exists())try{
+            swapped=new JSONObject(new String(target.readFully(),StandardCharsets.UTF_8)).optBoolean("swapped");
+        }catch(JSONException invalid){throw new IOException(invalid);}
+        writeMetadata(folder,title,category,member,date,size,swapped);
+    }
+
+    private void writeMetadata(File folder,String title,String category,String member,long date,CardSize size,boolean swapped)throws IOException{
         if (title.trim().isEmpty() || title.length() > 120 || category.trim().isEmpty() || category.length() > 60) {
             throw new IOException("Invalid archive metadata");
         }
@@ -208,7 +229,7 @@ final class ArchiveStore {
         FileOutputStream stream = metadata.startWrite();
         try {
             JSONObject data = new JSONObject().put("title", title).put("category", category).put("member", member).put("date", date)
-                    .put("cardWidth", size.width()).put("cardHeight", size.height());
+                    .put("swapped",swapped).put("cardWidth", size.width()).put("cardHeight", size.height());
             stream.write(data.toString().getBytes(StandardCharsets.UTF_8));
             metadata.finishWrite(stream);
         } catch (JSONException | IOException failure) {

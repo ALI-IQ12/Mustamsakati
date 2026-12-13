@@ -109,6 +109,10 @@ final class ImagePipeline {
     }
 
     static DocumentDetector.Result detect(Bitmap preview, double aspect, boolean guided) {
+        return proposals(preview,aspect,guided,false).result();
+    }
+
+    static DocumentDetector.Scan proposals(Bitmap preview,double aspect,boolean guided,boolean batch) {
         double scale = Math.min(1.0, (double) ANALYSIS_EDGE / Math.max(preview.getWidth(), preview.getHeight()));
         int width = Math.max(1, (int) Math.round(scale * preview.getWidth()));
         int height = Math.max(1, (int) Math.round(scale * preview.getHeight()));
@@ -116,7 +120,7 @@ final class ImagePipeline {
         int[] pixels = new int[width * height];
         small.getPixels(pixels, 0, width, 0, 0, width, height);
         if (small != preview) small.recycle();
-        return DocumentDetector.detect(pixels, width, height, aspect, guided);
+        return DocumentDetector.scanPhoto(pixels, width, height, aspect, guided,batch);
     }
 
     record CaptureReview(CaptureLook.Balance balance, boolean softDetails) {
@@ -146,7 +150,15 @@ final class ImagePipeline {
         Bitmap source = decode(file, 4400, 12_500_000);
         try {
             Bitmap result = rectify(source, recipe.turns(), recipe.crop(), recipe.color(), OUTPUT_EDGE);
-            return process(result, recipe.color(), recipe.settings());
+            Bitmap rendered=process(result,recipe.color(),recipe.settings());
+            Canvas canvas=new Canvas(rendered);
+            Paint ink=new Paint();ink.setColor(0xff000000);
+            for(PageEdit.Mask m:recipe.masks()){
+                int w=rendered.getWidth(),h=rendered.getHeight();
+                canvas.drawRect((float)Math.floor(m.l()*w),(float)Math.floor(m.t()*h),
+                    (float)Math.ceil(m.r()*w),(float)Math.ceil(m.b()*h),ink);
+            }
+            return rendered;
         } finally {
             source.recycle();
         }
@@ -175,6 +187,7 @@ final class ImagePipeline {
             ScanProcessing.Raster raster = rows(bitmap);
             if (color == ColorMode.BALANCED) CaptureLook.neutralize(bitmap.getWidth(), bitmap.getHeight(), raster);
             ScanProcessing.apply(bitmap.getWidth(), bitmap.getHeight(), raster, settings);
+            if(color==ColorMode.MONO)ScanProcessing.monochrome(bitmap.getWidth(),bitmap.getHeight(),raster);
             return bitmap;
         } catch (RuntimeException | OutOfMemoryError failure) {
             bitmap.recycle();

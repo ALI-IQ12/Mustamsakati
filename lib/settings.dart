@@ -33,9 +33,9 @@ Widget appDrawer() => Drawer(
             tile(
               Icons.inventory_2_outlined,
               tr('الأرشيف', 'Archive'),
-              () => open(() => libraryView('pdf')),
+              () => open(() => libraryView('docs')),
               end: Badge(
-                label: Text('${app.pdfs.length}'),
+                label: Text('${app.active.length}'),
                 backgroundColor: app.fill,
                 textColor: app.color,
               ),
@@ -125,33 +125,49 @@ Future<void> language() => sheet(
 Future<void> help() => sheet(
   () => tr('طريقة الاستخدام', 'Quick guide'),
   (c) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
+    crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      for (final s in [
-        tr(
-          '١  ضع البطاقة على خلفية موحّدة ومختلفة عن لونها، واترك مسافة حول الأطراف.',
-          '1  Use a contrasting background and leave space around all four edges.',
+      for (final (icon, ar, en) in [
+        (
+          Icons.photo_camera_outlined,
+          'صوّر على سطح مختلف اللون. اختر نوع البطاقة أو راجع الاقتراح التلقائي. المس رسالة الكاميرا للنصائح.',
+          'Use a contrasting background. Review the suggested type. Tap camera status for tips.',
         ),
-        tr(
-          '٢  حرّك الزوايا أو منتصف أي ضلع لضبطه. اضغط مطوّلًا على المعاينة لمقارنة النتيجة بالأصل.',
-          '2  Drag corners or edge handles. Hold the processed preview to compare.',
+        (
+          Icons.layers_outlined,
+          'من عدة بطاقات افصل بطاقات صورة واحدة، أو استورد عدة صور من المعرض.',
+          'Extract several cards from one frame or import separate photos.',
         ),
-        tr(
-          '٣  اضغط على مكان الوجه الخلفي لإضافته. اختر عدة بطاقات لإدخال صور متعددة بالتتابع.',
-          '3  Tap the rear placeholder to add a back or batch import cards.',
+        (
+          Icons.crop,
+          'اسحب الزوايا أو منتصف الضلع. اختر بديل لمقارنة الحدود قبل اعتمادها.',
+          'Drag corners or edges. Compare alternative crops before applying.',
         ),
-        tr(
-          '٤  حدّد ما تريد طباعته، وعاين الورقة. اختر الحجم الفعلي ١٠٠٪ في إعدادات الطابعة.',
-          '4  Select documents and preview the sheet. Print at actual size (100%).',
+        (
+          Icons.compare,
+          'اسحب الفاصل للمقارنة، واختر الفلتر ثم اضبط المعالجة. افحص الصورة واحجب البيانات قبل تنزيل JPG.',
+          'Drag to compare. Pick a filter, tune it and check quality. Redact before JPG export.',
+        ),
+        (
+          Icons.folder_outlined,
+          'اضغط اسم البطاقة لتحريرها، والنقاط لتبديل الوجهين وتغيير النوع والمجلد وعدد النسخ.',
+          'Tap a name to edit. Use the menu to swap sides, edit type, folder or copies.',
+        ),
+        (
+          Icons.print_outlined,
+          'أول مستمسك أعلى الورقة. عاينها ثم اطبع بالحجم الفعلي ١٠٠٪.',
+          'First item prints at the top. Preview and print at 100% scale.',
         ),
       ])
-        Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: Text(s, style: const TextStyle(height: 1.65)),
+        ListTile(
+          leading: Icon(icon, color: app.color),
+          title: Text(tr(ar, en)),
+          contentPadding: EdgeInsets.zero,
         ),
     ],
   ),
 );
+
 Future<void> appearance() async {
   String chosen = app.icon;
   await sheet(
@@ -214,6 +230,47 @@ Future<void> appearance() async {
                   ),
                 ),
             ],
+          ),
+          const Divider(height: 28),
+          heading(tr('نوع الخط', 'Typeface'), size: 16),
+          gap(8),
+          DropdownButtonFormField<int>(
+            initialValue: app.font,
+            isExpanded: true,
+            items: [
+              for (int i = 0; i < fonts.length; i++)
+                DropdownMenuItem(
+                  value: i,
+                  child: Text(
+                    fonts.values.elementAt(i),
+                    style: TextStyle(fontFamily: fonts.keys.elementAt(i)),
+                  ),
+                ),
+            ],
+            onChanged: (v) {
+              if (v != null) {
+                app.font = v;
+                app.persist();
+              }
+            },
+          ),
+          gap(16),
+          Row(
+            children: [
+              Expanded(child: heading(tr('حجم الخط', 'Font size'), size: 16)),
+              Text('${app.scale}%'),
+            ],
+          ),
+          Slider(
+            value: app.scale.toDouble(),
+            min: 85,
+            max: 125,
+            divisions: 8,
+            onChanged: (v) {
+              app.scale = v.round();
+              app.refresh();
+            },
+            onChangeEnd: (_) => app.persist(),
           ),
           const Divider(height: 30),
           heading(tr('لون أيقونة التطبيق', 'App icon color'), size: 16),
@@ -320,47 +377,6 @@ Future<void> appearance() async {
             icon: const Icon(Icons.check),
             label: Text(tr('تطبيق لون الأيقونة', 'Apply icon color')),
           ),
-          const Divider(height: 28),
-          heading(tr('نوع الخط', 'Typeface'), size: 16),
-          gap(8),
-          DropdownButtonFormField<int>(
-            initialValue: app.font,
-            isExpanded: true,
-            items: [
-              for (int i = 0; i < fonts.length; i++)
-                DropdownMenuItem(
-                  value: i,
-                  child: Text(
-                    fonts.values.elementAt(i),
-                    style: TextStyle(fontFamily: fonts.keys.elementAt(i)),
-                  ),
-                ),
-            ],
-            onChanged: (v) {
-              if (v != null) {
-                app.font = v;
-                app.persist();
-              }
-            },
-          ),
-          gap(16),
-          Row(
-            children: [
-              Expanded(child: heading(tr('حجم الخط', 'Font size'), size: 16)),
-              Text('${app.scale}%'),
-            ],
-          ),
-          Slider(
-            value: app.scale.toDouble(),
-            min: 85,
-            max: 125,
-            divisions: 8,
-            onChanged: (v) {
-              app.scale = v.round();
-              app.refresh();
-            },
-            onChangeEnd: (_) => app.persist(),
-          ),
         ],
       ),
     ),
@@ -370,12 +386,14 @@ Future<void> appearance() async {
 List<String> get filters => [
   tr('السكنر', 'Scanner'),
   tr('تخفيف الظلال', 'Reduce shadows'),
-  tr('الوضوح', 'Clarity'),
+  tr('الغشاوة', 'Dehaze'),
   tr('تنظيف البقع', 'Reduce spots'),
+  tr('الألوان', 'Color'),
+  tr('الوضوح', 'Clarity'),
 ];
 Widget sliders(List<int> values, void Function(int, int) update) => Column(
   children: [
-    for (int i = 0; i < 4; i++)
+    for (int i = 0; i < values.length; i++)
       Row(
         children: [
           SizedBox(
@@ -419,6 +437,24 @@ Future<void> scanSettings() async {
             value: app.options['enhance'] ?? true,
             onChanged: (v) => app.set('enhance', v),
           ),
+          for (final (key, name) in [
+            ('steady', tr('التقاط عند الثبات', 'Capture when steady')),
+            ('burst', tr('اختيار أوضح لقطة من ثلاث', 'Best of three')),
+            ('buzz', tr('اهتزاز خفيف', 'Light haptics')),
+          ])
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(name),
+              value: app.options[key] == true,
+              onChanged: (v) => app.set(key, v),
+            ),
+          hint(
+            tr(
+              'محرك الحواف يعمل على الهاتف دون إنترنت.',
+              'On-device edge detection. No internet required.',
+            ),
+          ),
+          gap(),
           hint(
             tr(
               'تطبّق هذه القيم على الصور الجديدة. تقدر تغيّرها لكل صورة على حدة.',
@@ -427,7 +463,7 @@ Future<void> scanSettings() async {
           ),
           sliders(values, (i, v) => rebuild(() => values[i] = v)),
           TextButton(
-            onPressed: () => rebuild(() => values = [22, 32, 14, 18]),
+            onPressed: () => rebuild(() => values = [22, 32, 14, 18, 5, 14]),
             child: Text(tr('استعادة القيم الهادئة', 'Restore gentle defaults')),
           ),
           action(Icons.check, tr('حفظ', 'Save'), () {
@@ -477,6 +513,24 @@ Future<void> security() => sheet(
           app.secure = v;
           app.persist();
         },
+      ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(tr('إخفاء الواجهة عند المغادرة', 'Hide when inactive')),
+        value: app.options['shield'] == true,
+        onChanged: (v) => app.set('shield', v),
+      ),
+      tile(
+        Icons.password,
+        tr(
+          app.pass ? 'إلغاء كلمة سر الأرشيف' : 'تفعيل كلمة سر للأرشيف',
+          app.pass ? 'Remove archive password' : 'Set archive password',
+        ),
+        manageGate,
+        sub: tr(
+          'قفل محلي عند فتح التطبيق. احتفظ بكلمة السر في مكان آمن.',
+          'Local access lock. Store your password safely.',
+        ),
       ),
       const Divider(),
       tile(

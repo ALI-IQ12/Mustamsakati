@@ -19,6 +19,7 @@ final class DocumentServices {
     private final Context ctx;
     private final ArchiveStore store;
     private final SavedPdfStore pdfs;
+    private final Map<String,Long> fingerprints=new LinkedHashMap<>();
     Uri restoreUri;
     private BackupArchive.Prepared prepared;
 
@@ -98,9 +99,13 @@ final class DocumentServices {
     }
     private static PageEdit.Recipe recipe(MethodCall call) {
         List<Integer> s=call.argument("strength");
+        List<List<Number>> rectangles=call.argument("masks");
+        List<PageEdit.Mask> masks=new ArrayList<>();
+        if(rectangles!=null)for(List<Number> r:rectangles)masks.add(new PageEdit.Mask(
+                r.get(0).doubleValue(),r.get(1).doubleValue(),r.get(2).doubleValue(),r.get(3).doubleValue()));
         return new PageEdit.Recipe(quad(call.argument("quad")),call.argument("turns"),
                 ScanProcessing.ColorMode.values()[(int)call.argument("mode")],
-                new Settings(s.get(0),s.get(1),s.get(2),s.get(3)));
+                new Settings(s.get(0),s.get(1),s.get(2),s.get(3),s.size()>4?s.get(4):0,s.size()>5?s.get(5):0),masks);
     }
     private File source(MethodCall call) throws IOException {
         return privateFile(call.argument("source"), TransferProvider.folder(ctx,"capture"),
@@ -133,12 +138,19 @@ final class DocumentServices {
             Quad bounds=Quad.full(), alternate=bounds;
             boolean uncertain=true;
             try {
-                var detect=ImagePipeline.detect(preview,card?85.6/53.98:0,guided);
+                var scan=ImagePipeline.proposals(preview,card?85.6/53.98:0,guided,Boolean.TRUE.equals(call.argument("split")));
+                var detect=scan.result();
+                List<Object> proposals=new ArrayList<>(),cards=new ArrayList<>();
+                for(Quad q:scan.proposals())proposals.add(points(q));
+                for(Quad q:scan.cards())cards.add(points(q));
+                result.put("proposals",proposals);
+                result.put("cards",cards);
                 alternate=detect.quad();
                 // A close-up ID can have a stronger border around its text.
                 double ratio=(double)preview.getWidth()/preview.getHeight();
                 boolean partial=card && Math.abs(Math.max(ratio,1/ratio)-85.6/53.98)<.13
                         && Geometry.area(alternate.points())<.6;
+                if (partial || !alternate.valid())alternate=Quad.full();
                 if (detect.detected() && !partial && alternate.valid()) {
                     bounds=alternate;
                     uncertain=detect.weakEdge()!=-1;
@@ -159,12 +171,25 @@ final class DocumentServices {
                 result.put("soft",false);
                 result.put("blue",false);
             }
+            try {
+                Bitmap crop=ImagePipeline.previewCrop(preview,bounds);
+                try {
+                    result.putAll(PhotoInsights.inspect(crop));
+                    if(id==null && !Boolean.TRUE.equals(call.argument("split"))){
+                        String same=similar(crop);
+                        if(same!=null)result.put("duplicate",same);
+                    }
+                } finally {crop.recycle();}
+            } catch(IOException | RuntimeException ignored) {}
             if(recipe!=null) {
                 result.put("quad",points(recipe.crop()));
                 result.put("turns",recipe.turns());
                 result.put("mode",recipe.color().ordinal());
                 Settings s=recipe.settings();
-                result.put("strength",List.of(s.scanner(),s.shadows(),s.haze(),s.spots()));
+                result.put("strength",List.of(s.scanner(),s.shadows(),s.haze(),s.spots(),s.color(),s.clarity()));
+                List<Object> masks=new ArrayList<>();
+                for(var m:recipe.masks())masks.add(List.of(m.l(),m.t(),m.r(),m.b()));
+                result.put("masks",masks);
             } else if(id!=null && index>=0 && call.argument("source")==null) {
                 result.put("quad",points(Quad.full()));
                 result.put("mode",0);
@@ -172,6 +197,57 @@ final class DocumentServices {
             }
             return result;
         } finally {preview.recycle();}
+    }
+    private String similar(Bitmap crop) {
+        long query=PhotoInsights.hash(crop);
+        if(Long.bitCount(query)<5)return null;
+        List<Document> docs=store.documents();
+        if(fingerprints.size()>512)fingerprints.clear();
+        int count=0;
+        for(int i=docs.size()-1;i>=0 && count<100;i--)for(File page:docs.get(i).pages()){
+            if(++count>100)return null;
+            try {
+                Long key=fingerprints.get(page.getPath());
+                if(key==null){
+                    Bitmap image=ImagePipeline.decode(page,100);
+                    try{key=PhotoInsights.hash(image);}finally{image.recycle();}
+                    fingerprints.put(page.getPath(),key);
+                }
+                if(Long.bitCount(query^key)<=6)return docs.get(i).id();
+            }catch(IOException ignored){}
+        }
+        return null;
+    }
+    private List<Object> choices(MethodCall call) throws IOException{
+        List<List<Number>> quads=call.argument("quads");
+        Bitmap src=ImagePipeline.decode(source(call),800);
+        Bitmap b=ImagePipeline.rotate(src,call.argument("turns"));
+        if(src!=b)src.recycle();
+        List<Object> results=new ArrayList<>();
+        try{
+            for(var values:quads){
+                Bitmap cropped=ImagePipeline.previewCrop(b,quad(values));
+                try{
+                    Bitmap thumb=Bitmap.createScaledBitmap(cropped,240,Math.max(1,Math.min(360,240*cropped.getHeight()/cropped.getWidth())),true);
+                    try{results.add(Map.of("image",jpeg(thumb),"suggest",PhotoInsights.inspect(cropped).get("suggest")));}
+                    finally{if(thumb!=cropped)thumb.recycle();}
+                }finally{cropped.recycle();}
+            }
+            return results;
+        }finally{b.recycle();}
+    }
+    private String exportJpeg(MethodCall call)throws IOException{
+        File file=new File(TransferProvider.folder(ctx,"exports"),UUID.randomUUID()+".jpg");
+        Bitmap image=ImagePipeline.render(source(call),recipe(call));
+        List<File> temps=new ArrayList<>();
+        try{
+            try(OutputStream out=Files.newOutputStream(file.toPath())){if(!image.compress(Bitmap.CompressFormat.JPEG,97,out))throw new IOException();}
+            image.recycle();
+            watermark(file,call.argument("water"),temps);
+            if(!temps.isEmpty())Files.copy(temps.get(0).toPath(),file.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            return file.getPath();
+        }catch(IOException | RuntimeException failure){file.delete();throw failure;}
+        finally{if(!image.isRecycled())image.recycle();for(File temp:temps)temp.delete();}
     }
     private Map<String,Object> process(MethodCall call) throws IOException {
         var edits=recipe(call);
@@ -182,7 +258,25 @@ final class DocumentServices {
             Bitmap plain=ImagePipeline.previewCrop(rotated,edits.crop());
             try {
                 Bitmap filtered=ImagePipeline.previewProcessing(plain,edits.color(),edits.settings());
-                try { return Map.of("before",jpeg(plain),"after",jpeg(filtered)); }
+                try {
+                    Map<String,Object> result=new HashMap<>(PhotoInsights.inspect(plain));
+                    result.put("before",jpeg(plain));result.put("after",jpeg(filtered));
+                    result.put("ratio",(double)plain.getWidth()/plain.getHeight());
+                    if(Boolean.TRUE.equals(call.argument("samples"))){
+                        List<Object> samples=new ArrayList<>();
+                        List<List<Integer>> presets=call.argument("presets");
+                        Bitmap thumb=Bitmap.createScaledBitmap(plain,146,Math.max(1,Math.min(188,146*plain.getHeight()/plain.getWidth())),true);
+                        try{
+                            for(var p:presets){
+                                Bitmap sample=ImagePipeline.previewProcessing(thumb,ScanProcessing.ColorMode.values()[p.get(0)],
+                                    new Settings(p.get(1),p.get(2),p.get(3),p.get(4),p.get(5),p.get(6)));
+                                try{samples.add(jpeg(sample));}finally{sample.recycle();}
+                            }
+                        }finally{if(thumb!=plain)thumb.recycle();}
+                        result.put("samples",samples);
+                    }
+                    return result;
+                }
                 finally { filtered.recycle(); }
             } finally {plain.recycle();}
         } finally {rotated.recycle();}
@@ -278,6 +372,28 @@ final class DocumentServices {
             } finally {image.recycle();}
         }
     }
+    private boolean archivePass(MethodCall c)throws Exception{
+        var prefs=ctx.getSharedPreferences("archiveGate",Context.MODE_PRIVATE);
+        String salt=prefs.getString("salt",null),expected=prefs.getString("hash",null);
+        String op=c.argument("operation");
+        if("enabled".equals(op))return expected!=null;
+        if(expected==null && !"set".equals(op))return false;
+        if(expected!=null && "set".equals(op))return false;
+        byte[] bytes=new byte[16];
+        if(expected==null)new java.security.SecureRandom().nextBytes(bytes);
+        else bytes=Base64.getDecoder().decode(salt);
+        char[] chars=password(c);if(chars==null || chars.length<6)return false;
+        var spec=new javax.crypto.spec.PBEKeySpec(chars,bytes,310000,256);
+        Arrays.fill(chars,'\0');
+        byte[] hash;
+        try{hash=javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();}
+        finally{spec.clearPassword();}
+        if(expected==null)return prefs.edit().putString("salt",Base64.getEncoder().encodeToString(bytes))
+                .putString("hash",Base64.getEncoder().encodeToString(hash)).commit();
+        if(!java.security.MessageDigest.isEqual(hash,Base64.getDecoder().decode(expected)))return false;
+        return !"remove".equals(op)||prefs.edit().clear().commit();
+    }
+
     Object call(MethodCall c) throws Exception {
         String id=c.argument("id"), path=c.argument("path"), title=c.argument("title");
         switch(c.method) {
@@ -288,7 +404,14 @@ final class DocumentServices {
                 return Map.of("docs",docs,"archive",archive);
             }
             case "rename": {
-                Document d=find(id); store.rename(d,title,d.category()); return true;
+                Document d=find(id); String category=c.argument("category"); store.rename(d,title,category==null?d.category():category); return true;
+            }
+            case "swap": store.swap(find(id));return true;
+            case "choices":return choices(c);
+            case "exportJpeg":return exportJpeg(c);
+            case "archivePass":return archivePass(c);
+            case "sample": {
+                byte[] bytes=c.argument("image");File dest=capture();Files.write(dest.toPath(),bytes);return dest.getPath();
             }
             case "resize": store.resizeCard(find(id),new CardSize(c.argument("width"),c.argument("height"))); return true;
             case "delete": store.delete(find(id)); return true;
