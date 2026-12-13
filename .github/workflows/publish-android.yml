@@ -1,0 +1,56 @@
+name: Publish verified Android APK
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful Mustamsakati Android run on main
+        required: true
+        type: string
+      version:
+        description: Version number without the v prefix
+        required: true
+        type: string
+      sha256:
+        description: Verified APK digest (SHA-256)
+        required: true
+        type: string
+permissions: {}
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify the exact artifact and attach it to the source version
+        env:
+          RUN_ID: ${{ inputs.run_id }}
+          VERSION: ${{ inputs.version }}
+          EXPECTED: ${{ inputs.sha256 }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$RUN_ID" =~ ^[0-9]+$ && "$EXPECTED" =~ ^[a-f0-9]{64}$ ]]
+          notes="releases/v$VERSION.md"
+          test -s "$notes"
+          info=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID")
+          jq -e --arg repo "$GH_REPO" '.head_repository.full_name == $repo and .head_branch == "main" and .path == ".github/workflows/mustamsakati-android.yml" and .conclusion == "success" and (.event == "push" or .event == "workflow_dispatch")' <<<"$info"
+          commit=$(jq -r .head_sha <<<"$info")
+          dir=$(mktemp -d)
+          gh run download "$RUN_ID" --name mustamsakati-flutter --dir "$dir"
+          file="Mustamsakati-$VERSION.apk"
+          mv "$dir/mustamsakati-flutter.apk" "$file"
+          printf '%s  %s\n' "$EXPECTED" "$file" > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          if [[ ! -x "$tools/apksigner" ]]; then tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1); fi
+          "$tools/apksigner" verify "$file"
+          "$tools/aapt2" dump badging "$file" > "$dir/info"
+          grep -F "package: name='iq.mustamsakati.rebuild'" "$dir/info" | grep -F "versionName='$VERSION'"
+          gh release create "v$VERSION" "$file" SHA256SUMS.txt --title "مستمسكاتي $VERSION" --target "$commit" --notes-file "$notes"
