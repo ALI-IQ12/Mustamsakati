@@ -4,7 +4,7 @@ set -euo pipefail
 project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 sdk=${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}
 platform=${sdk:?Set ANDROID_SDK_ROOT}/platforms/android-36/android.jar
-source_dir=$project/app/src/main/java/iq/mustamsakati/rebuild
+source_dir=$project/android/app/src/main/java/iq/mustamsakati/rebuild
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
 java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -classpath "$platform" -d "$out" \

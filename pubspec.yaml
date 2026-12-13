@@ -1,0 +1,57 @@
+name: mustamsakati
+description: Offline mobile document scanner and card printing for Android.
+publish_to: none
+version: 3.0.1+15
+environment:
+  sdk: '>=3.9.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/icons/
+  fonts:
+    - family: IBMPlexSansArabic
+      fonts:
+        - asset: assets/fonts/IBMPlexSansArabic-SemiBold.ttf
+          weight: 700
+        - asset: assets/fonts/IBMPlexSansArabic-Regular.ttf
+    - family: tajawal
+      fonts:
+        - asset: assets/fonts/tajawal-Regular.ttf
+        - asset: assets/fonts/tajawal-Bold.ttf
+          weight: 700
+    - family: cairo
+      fonts:
+        - asset: assets/fonts/cairo.ttf
+    - family: almarai
+      fonts:
+        - asset: assets/fonts/almarai-Regular.ttf
+        - asset: assets/fonts/almarai-Bold.ttf
+          weight: 700
+    - family: notosansarabic
+      fonts:
+        - asset: assets/fonts/notosansarabic.ttf
+    - family: notokufiarabic
+      fonts:
+        - asset: assets/fonts/notokufiarabic.ttf
+    - family: notonaskharabic
+      fonts:
+        - asset: assets/fonts/notonaskharabic.ttf
+    - family: amiri
+      fonts:
+        - asset: assets/fonts/amiri-Regular.ttf
+        - asset: assets/fonts/amiri-Bold.ttf
+          weight: 700
+    - family: changa
+      fonts:
+        - asset: assets/fonts/changa.ttf
+    - family: elmessiri
+      fonts:
+        - asset: assets/fonts/elmessiri.ttf

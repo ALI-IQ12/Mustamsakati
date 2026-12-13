@@ -4,3 +4,10 @@
 local.properties
 *.jks
 *.keystore
+.dart_tool/
+.flutter-plugins*
+.packages
+*.iml
+android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
+android/.kotlin/
+android/key.properties

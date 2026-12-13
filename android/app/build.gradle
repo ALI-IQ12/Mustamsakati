@@ -1,0 +1,35 @@
+plugins {
+    id 'com.android.application'
+    id 'dev.flutter.flutter-gradle-plugin'
+}
+android {
+    namespace 'iq.mustamsakati.rebuild'
+    compileSdk 36
+    packaging { jniLibs { useLegacyPackaging = true } }
+    defaultConfig {
+        applicationId 'iq.mustamsakati.rebuild'
+        minSdk 32
+        targetSdk 36
+        versionCode flutter.versionCode
+        versionName flutter.versionName
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    signingConfigs {
+        debug {
+            def existing = System.getenv('MUSTAMSAKATI_DEBUG_KEYSTORE')
+            if (existing) storeFile file(existing)
+        }
+    }
+    buildTypes {
+        release {
+            // Local, installable test builds only. Use a private upload key for the Play Store.
+            signingConfig signingConfigs.debug
+            minifyEnabled false
+            shrinkResources false
+        }
+    }
+}
+flutter { source '../..' }

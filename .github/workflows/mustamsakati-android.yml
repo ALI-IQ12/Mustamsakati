@@ -4,10 +4,13 @@ on:
   push:
     branches: [main]
     paths:
-      - 'app/**'
+      - 'android/**'
+      - 'lib/**'
+      - 'assets/**'
+      - 'test/**'
+      - 'pubspec.*'
       - 'scripts/**'
       - 'tests/**'
-      - '*.gradle'
       - '.github/workflows/mustamsakati-android.yml'
   workflow_dispatch:
 
@@ -18,7 +21,7 @@ jobs:
   android:
     name: Check scanner and build APK
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     defaults:
       run:
         shell: bash
@@ -30,6 +33,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Install pinned Flutter SDK
+        run: |
+          git clone --depth 1 --branch 3.35.7 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - name: Install Android SDK 36 and PDF test tools
         run: |
           sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
@@ -41,16 +48,16 @@ jobs:
           fi
       - name: Check crop, backup and PDF regressions
         run: ./scripts/check-scanner.sh
-      - name: Assemble and verify CI debug APK
+      - name: Analyze, test, build and verify the Flutter APK
         run: |
           mkdir -p dist
-          ./scripts/build-apk.sh "$PWD/dist/mustamsakati-ci-debug.apk"
+          ./scripts/build-apk.sh "$PWD/dist/mustamsakati-flutter.apk"
           cd dist
-          sha256sum mustamsakati-ci-debug.apk > sha256.txt
+          sha256sum mustamsakati-flutter.apk > sha256.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: mustamsakati-ci-debug
+          name: mustamsakati-flutter
           path: |
-            dist/mustamsakati-ci-debug.apk
+            dist/mustamsakati-flutter.apk
             dist/sha256.txt
           if-no-files-found: error
