@@ -71,7 +71,7 @@ public class Driver extends Instrumentation {
             var all=nodes();
             if (match(all,"From repo")!=null || all.stream().anyMatch(n->text(n).contains("Repo URL"))) return;
             boolean done=false;
-            for(String x:List.of("Let's go","Got it","Got it!","Not now","Maybe later","Later","Skip","Dismiss","Close","Submit app")) {
+            for(String x:List.of("Don’t allow","Don't allow","Let's go","Let’s go","Got it","Got it!","Not now","Maybe later","Later","Skip","Dismiss","Close","Submit app")) {
                 var n=match(all,x);
                 if(n!=null) { log("Opening: "+x); click(n);waitMs(1550); done=true;break;}
             }
@@ -89,14 +89,17 @@ public class Driver extends Instrumentation {
     }
     List<AccessibilityNodeInfo> inputs() {
         List<AccessibilityNodeInfo> result = new ArrayList<>();
-        for(var n:nodes()) if (n.isEditable() && n.isEnabled() &&
+        for(var n:nodes()) if (n.isEnabled() &&
                 n.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT)) result.add(n);
         result.sort(Comparator.comparingInt(n->{Rect r=new Rect(); n.getBoundsInScreen(r);return r.top;}));
         return result;
     }
     void set(int index, String str) {
         var fields=inputs();
-        if (fields.size()!=7) throw new IllegalStateException("Number of writable fields "+fields.size());
+        if (fields.size()!=7) {
+            for (var field : fields) log("Input "+text(field));
+            throw new IllegalStateException("Number of writable fields "+fields.size());
+        }
         var node=fields.get(index);
         Bundle b=new Bundle();
         b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,str);
@@ -119,6 +122,7 @@ public class Driver extends Instrumentation {
     }
     void submit() throws Exception {
         var category=app.getString("category");
+        dump();
         if(nodes().stream().noneMatch(n->text(n).contains(category))) {
             var cat=nodes().stream().filter(n->text(n).contains("Category *")).findFirst().orElseThrow();
             click(cat);click(find(category));
