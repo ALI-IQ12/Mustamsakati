@@ -1,0 +1,80 @@
+name: Prepare Orion's Android submission on an empty emulator
+on:
+  push:
+    branches: [orion/submit-v3-1-1]
+permissions:
+  contents: read
+jobs:
+  form:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify the official Orion Android release
+        run: |
+          set -euo pipefail
+          curl --retry 3 -fsSL https://github.com/RookieEnough/Orion-Store/releases/download/3.5.7/app-release.apk -o "$RUNNER_TEMP/orion.apk"
+          cd "$RUNNER_TEMP"
+          echo '1f7f0c2c7c1464281833e0793ed58216d888202768b1aad7f672c7c49a511720  orion.apk' | sha256sum -c -
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/apksigner" verify --verbose --print-certs orion.apk > cert.txt
+          grep '8b33662c973523c997703acbe403aaa35bb38e578b70b138eac5d8b3f325c0d5' cert.txt
+      - name: Fill in the six screenshots in the official app and save its unedited handoff
+        env:
+          ANDROID_SERIAL: emulator-5554
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$PATH"
+          image="system-images;android-35;google_apis;x86_64"
+          sudo chown "$(id -u)" /dev/kvm
+          sdkmanager --sdk_root="$ANDROID_HOME" "emulator" "$image" "platforms;android-35" "build-tools;36.0.0" > "$RUNNER_TEMP/sdk.log"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avds"
+          mkdir -p "$ANDROID_AVD_HOME" output
+          avdmanager create avd --force --name form --package "$image" --device pixel_2 --path "$ANDROID_AVD_HOME/form.avd" <<<no
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$ANDROID_AVD_HOME/form.avd" > "$ANDROID_AVD_HOME/form.ini"
+          adb start-server
+          emulator -avd form -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data -gpu swiftshader_indirect -cores 2 -accel on -no-metrics > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          bash tool/orion/build-driver.sh
+          for i in {1..120}; do
+            kill -0 "$pid" || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
+            if [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true) == 1 ]]; then break; fi
+            sleep 2
+          done
+          adb shell input keyevent 82
+          adb shell wm size 540x3650
+          adb shell wm density 172
+          adb shell settings put secure show_ime_with_hard_keyboard 0
+          adb install "$RUNNER_TEMP/orion.apk"
+          adb install "$RUNNER_TEMP/driver.apk"
+          adb shell pm set-app-links-user-selection --user 0 --package demo.orion.form true github.com
+          adb shell am start -W -n com.orion.store/.OrionActivity
+          sleep 10
+          adb shell am instrument -w demo.orion.form/.Driver | tee "$RUNNER_TEMP/report"
+          adb exec-out screencap -p >output/end.png
+          adb exec-out run-as demo.orion.form cat files/form.png > output/form.png || true
+          adb exec-out run-as demo.orion.form cat files/request.txt >output/request.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          from urllib.parse import urlsplit,parse_qs
+          import json
+          url=urlsplit(Path('output/request.txt').read_text())
+          assert url.netloc=='github.com' and url.path=='/RookieEnough/Orion-Data/issues/new'
+          q=parse_qs(url.query)
+          print(q['title'])
+          body=q['body'][0]
+          a=json.loads(body.split('```json')[1].split('```')[0])[0]
+          original=json.loads(Path('tool/orion/app.json').read_text())
+          for k in ('githubRepo','packageName','name','icon','screenshots','category','platform','author','id','description'):
+              if a[k]!=original[k]: raise ValueError((k,a[k]))
+          print('Verified all form data and all six image URLs.')
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: orion-handoff
+          path: output/
+          retention-days: 2

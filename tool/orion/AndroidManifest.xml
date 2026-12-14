@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="demo.orion.form">
+  <application android:label="Orion form preview" android:debuggable="true">
+    <activity android:name=".Preview" android:exported="true" android:process=":preview">
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <category android:name="android.intent.category.BROWSABLE"/>
+        <data android:scheme="https" android:host="github.com" android:path="/RookieEnough/Orion-Data/issues/new"/>
+      </intent-filter>
+    </activity>
+  </application>
+  <instrumentation android:name=".Driver" android:targetPackage="demo.orion.form"/>
+</manifest>

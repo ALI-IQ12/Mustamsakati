@@ -1,0 +1,25 @@
+{
+  "name": "مستمسكاتي (Mustamsakati)",
+  "id": "mustamsakati",
+  "description": "مسح المستمسكات وترتيب وجهي البطاقة للطباعة دون إنترنت. Scan documents offline, print ID cards at actual size and export PDFs. Arabic and English.",
+  "icon": "https://raw.githubusercontent.com/test-iq11/Mustamsakati/main/assets/icons/graphite.png",
+  "repoUrl": "https://github.com/test-iq11/Mustamsakati",
+  "githubRepo": "test-iq11/Mustamsakati",
+  "gitlabRepo": "",
+  "gitlabDomain": "",
+  "codebergRepo": "",
+  "releaseKeyword": "apk",
+  "packageName": "iq.mustamsakati.rebuild",
+  "category": "Productivity",
+  "author": "test-iq11",
+  "downloadUrl": "",
+  "screenshots": [
+    "https://raw.githubusercontent.com/test-iq11/Mustamsakati/main/store/v3.1.1/cards.png",
+    "https://raw.githubusercontent.com/test-iq11/Mustamsakati/main/store/v3.1.1/crop.png",
+    "https://raw.githubusercontent.com/test-iq11/Mustamsakati/main/store/v3.1.1/edit.png",
+    "https://raw.githubusercontent.com/test-iq11/Mustamsakati/main/store/v3.1.1/preview.png",
+    "https://raw.githubusercontent.com/test-iq11/Mustamsakati/main/store/v3.1.1/light.png",
+    "https://raw.githubusercontent.com/test-iq11/Mustamsakati/main/store/v3.1.1/paper.png"
+  ],
+  "platform": "Android"
+}
