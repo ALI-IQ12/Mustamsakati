@@ -4,6 +4,8 @@
 
 **[تنزيل الإصدار الموقّع من GitHub](https://github.com/test-iq11/Mustamsakati/releases/latest)**
 
+[![حمّل مستمسكاتي من Orion Store](https://raw.githubusercontent.com/RookieEnough/Orion-Store/main/assets/orion-badge.png)](https://rookieenough.github.io/Orion-Data/app/?id=mustamsakati)
+
 ابتداءً من 3.1.1، نستخدم [شهادة ثابتة](releases/android-release.crt) لحزم صفحة الإصدارات. إذا كنت تستخدم 3.1.0 أو حزمة اختبار، اقرأ [إرشادات نقل البيانات](releases/v3.1.1.md) قبل حذف أي نسخة. يمنع اختلاف التوقيع التحديث المباشر.
 
 ## تخصيص الأيقونة
