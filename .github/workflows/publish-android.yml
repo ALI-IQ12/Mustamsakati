@@ -11,12 +11,12 @@ on:
         required: true
         type: string
       sha256:
-        description: SHA-256 of the APK tested in the build workflow
+        description: SHA-256 of the signed APK from mustamsakati-signed
         required: true
         type: string
       signature:
-        description: Detached public Android v2 signature in base64 (never a keystore)
-        required: true
+        description: Leave blank for automatic signing. Legacy only - public signature and test APK digest
+        required: false
         type: string
 permissions: {}
 concurrency:
@@ -56,10 +56,12 @@ jobs:
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "RUN_ID=$RUN_ID" >> "$GITHUB_ENV"
           gh run download "$RUN_ID" --name mustamsakati-flutter --dir incoming
-          printf '%s  %s\n' "$EXPECTED" incoming/mustamsakati-flutter.apk | sha256sum -c -
-          test -s incoming/release-request.bin
-      - name: Apply the detached signature using Android SDK 36
+          test -s incoming/mustamsakati-flutter.apk
+      - name: Check signed APK with Android SDK 36
         env:
+          EXPECTED: ${{ inputs.sha256 }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           APK_SIGNATURE: ${{ inputs.signature }}
         run: |
           set -euo pipefail
@@ -69,25 +71,16 @@ jobs:
             "$sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" "build-tools;36.0.0"
           fi
           file="Mustamsakati-$VERSION.apk"
-          ./scripts/release-signing.sh apply incoming/mustamsakati-flutter.apk incoming/release-request.bin "$file"
-          "$tools/apksigner" verify --verbose --print-certs "$file" | tee "$RUNNER_TEMP/verification"
-          fingerprint=$(openssl x509 -in releases/android-release.crt -outform DER | sha256sum | cut -d' ' -f1)
-          test "$fingerprint" = b2cfb793978a9235a82f3c7ad8fe185750f7b8728c05459d96facb6863189ada
-          grep -Fx "Signer #1 certificate SHA-256 digest: $fingerprint" "$RUNNER_TEMP/verification"
-          grep -Fx "Number of signers: 1" "$RUNNER_TEMP/verification"
-          "$tools/zipalign" -c 4 "$file"
-          "$tools/aapt2" dump badging "$file" > "$RUNNER_TEMP/info"
-          grep -F "package: name='iq.mustamsakati.rebuild'" "$RUNNER_TEMP/info" | grep -F "versionName='$VERSION'"
-          python3 - "$file" <<'PY'
-          import sys, zipfile
-          def contents(name):
-              with zipfile.ZipFile(name) as z:
-                  if z.testzip() is not None:
-                      raise SystemExit('Corrupt APK')
-                  return [(e.filename, e.CRC, e.file_size) for e in z.infolist()]
-          if contents('incoming/mustamsakati-flutter.apk') != contents(sys.argv[1]):
-              raise SystemExit('APK entries changed after signing')
-          PY
+          if [[ -z "$APK_SIGNATURE" ]]; then
+            gh run download "$RUN_ID" --name mustamsakati-signed --dir signed
+            printf '%s  %s\n' "$EXPECTED" "signed/$file" | sha256sum -c -
+            cp "signed/$file" "$file"
+          else
+            # Preserve the external approval path for builds predating automatic signing.
+            printf '%s  %s\n' "$EXPECTED" incoming/mustamsakati-flutter.apk | sha256sum -c -
+            ./scripts/release-signing.sh apply incoming/mustamsakati-flutter.apk incoming/release-request.bin "$file"
+          fi
+          ./scripts/verify-release.sh "$file" "$VERSION" incoming/mustamsakati-flutter.apk
           sha256sum "$file" > SHA256SUMS.txt
       - name: Publish only the APK signed with the pinned certificate
         env:

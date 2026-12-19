@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run on a disposable GitHub Actions runner with the same key used to sign the app.
+# Optional second APK is a published baseline for an in-place update test.
 set -euo pipefail
 sdk=${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Set ANDROID_HOME}}
 image="system-images;android-35;google_apis;x86_64"
@@ -31,8 +31,15 @@ trap cleanup EXIT
 for i in {1..120}; do
     kill -0 "$pid"
     if [[ $("$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true) == 1 ]]; then
-        "$adb" install -r "$1"
-        ./tests/android/check-launcher.sh
+        if [[ -n ${2:-} ]]; then
+            "$adb" install "$2"
+            "$adb" install -r "$1"
+            "$adb" shell pm path iq.mustamsakati.rebuild | grep -F 'package:'
+            echo "Android accepted the signed APK over the installed release."
+        else
+            "$adb" install -r "$1"
+            ./tests/android/check-launcher.sh
+        fi
         exit 0
     fi
     sleep 2

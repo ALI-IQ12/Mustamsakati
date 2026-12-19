@@ -15,7 +15,7 @@ import java.util.Base64;
 import java.util.List;
 
 // The Android SDK generates the APK v2 request and assembles the final APK.
-// Only a public certificate and a signature over that exact request reach CI.
+// This optional detached path uses only the certificate and an external signature.
 public final class ReleaseSigner implements KmsSignerEngineProvider {
     private static final class RequestReady extends RuntimeException {}
     private static Path request;

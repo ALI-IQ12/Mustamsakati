@@ -10,6 +10,7 @@ on:
       - 'test/**'
       - 'pubspec.*'
       - 'scripts/**'
+      - 'releases/android-release.crt'
       - 'tests/**'
       - '.github/workflows/mustamsakati-android.yml'
   workflow_dispatch:
@@ -22,6 +23,8 @@ jobs:
     name: Check scanner and build APK
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    outputs:
+      tested_sha: ${{ steps.digest.outputs.sha }}
     defaults:
       run:
         shell: bash
@@ -53,8 +56,12 @@ jobs:
         run: |
           mkdir -p dist
           ./scripts/build-apk.sh "$PWD/dist/mustamsakati-flutter.apk"
-          cd dist
+      - name: Record APK digest before device tests
+        id: digest
+        working-directory: dist
+        run: |
           sha256sum mustamsakati-flutter.apk > sha256.txt
+          echo "sha=$(cut -d' ' -f1 sha256.txt)" >> "$GITHUB_OUTPUT"
       - name: Verify photo import, crop, save and re-edit on Android 15
         timeout-minutes: 12
         run: ./tests/android/check-emulator.sh dist/mustamsakati-flutter.apk
@@ -64,8 +71,101 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: mustamsakati-flutter
+          overwrite: true
           path: |
             dist/mustamsakati-flutter.apk
             dist/sha256.txt
             dist/release-request.bin
           if-no-files-found: error
+
+  sign:
+    name: Sign with the stable Android release key
+    needs: android
+    if: github.repository_id == '1493612597' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      signed_sha: ${{ steps.verify.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            releases
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mustamsakati-flutter
+          path: incoming
+      - name: Verify tested APK, app ID and version before signing
+        env:
+          EXPECTED: ${{ needs.android.outputs.tested_sha }}
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          if [[ ! -x "$sdk/build-tools/36.0.0/apksigner" ]]; then
+            "$sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" "build-tools;36.0.0"
+          fi
+          [[ "$EXPECTED" =~ ^[a-f0-9]{64}$ ]]
+          apk=incoming/mustamsakati-flutter.apk
+          printf '%s  %s\n' "$EXPECTED" "$apk" | sha256sum -c -
+          read -r version code < <(sed -nE 's/^version: ([0-9]+\.[0-9]+\.[0-9]+)\+([0-9]+)$/\1 \2/p' pubspec.yaml)
+          tools="$sdk/build-tools/36.0.0"
+          "$tools/apksigner" verify "$apk"
+          "$tools/aapt2" dump badging "$apk" > "$RUNNER_TEMP/package"
+          grep -F "package: name='iq.mustamsakati.rebuild' versionCode='$code' versionName='$version'" "$RUNNER_TEMP/package"
+          if grep -q application-debuggable "$RUNNER_TEMP/package"; then exit 1; fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          mkdir signed
+      - name: Sign the tested APK in an isolated step
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./scripts/sign-android.sh incoming/mustamsakati-flutter.apk "signed/Mustamsakati-$VERSION.apk"
+      - name: Verify single signer, pinned certificate and unchanged APK contents
+        id: verify
+        run: |
+          set -euo pipefail
+          ./scripts/verify-release.sh "signed/Mustamsakati-$VERSION.apk" "$VERSION" incoming/mustamsakati-flutter.apk
+          cd signed
+          sha256sum "Mustamsakati-$VERSION.apk" | tee SHA256SUMS.txt
+          sha=$(cut -d' ' -f1 SHA256SUMS.txt)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Verified **Mustamsakati-$VERSION.apk** · SHA-256 \`$sha\` · artifact **mustamsakati-signed**" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mustamsakati-signed
+          overwrite: true
+          path: |
+            signed/Mustamsakati-*.apk
+            signed/SHA256SUMS.txt
+          if-no-files-found: error
+
+  update-test:
+    name: Install over the published 3.1.1 APK on Android 15
+    needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: tests/android
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mustamsakati-signed
+          path: signed
+      - name: Fetch the original signed release and verify both SHA-256 digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ needs.sign.outputs.signed_sha }}
+        run: |
+          set -euo pipefail
+          gh release download v3.1.1 --repo "$GITHUB_REPOSITORY" --pattern Mustamsakati-3.1.1.apk
+          echo '4664acc8aeefebfcfe8b6f2d1a945d0899bfd730fecd981faed064c9287def72  Mustamsakati-3.1.1.apk' | sha256sum -c -
+          [[ "$EXPECTED" =~ ^[a-f0-9]{64}$ ]]
+          printf '%s  %s\n' "$EXPECTED" signed/Mustamsakati-*.apk | sha256sum -c -
+      - name: Install 3.1.1 then replace it without uninstalling
+        run: ./tests/android/check-emulator.sh signed/Mustamsakati-*.apk Mustamsakati-3.1.1.apk
