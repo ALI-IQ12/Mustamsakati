@@ -72,6 +72,28 @@ void main() {
       expect(find.text('تجربة النماذج'), findsOneWidget);
       expect(find.text('المعرض'), findsOneWidget);
       expect(app.icon, 'graphite');
+      for (final (name, accent) in [('عصري', 2), ('فاخر', 4), ('احترافي', 0)]) {
+        await tester.tap(find.text('التصميم'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(name));
+        await tester.pumpAndSettle();
+        expect(app.accent, accent);
+        final hero = tester.widgetList<Image>(
+          find.descendant(
+            of: find.byType(ScanHero),
+            matching: find.byType(Image),
+          ),
+        );
+        expect(
+          hero.any(
+            (i) =>
+                i.image is AssetImage &&
+                (i.image as AssetImage).assetName ==
+                    'assets/studio/card$accent.webp',
+          ),
+          isTrue,
+        );
+      }
       expect(find.byKey(const ValueKey('printer-graphite')), findsOneWidget);
       await tester.tap(find.byTooltip('القائمة'));
       await tester.pumpAndSettle();

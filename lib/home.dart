@@ -128,7 +128,7 @@ class Home extends StatelessWidget {
               21,
             ),
             children: [
-              const ScanHero(),
+              ScanHero(key: ValueKey((app.design, app.accent, app.english))),
               gap(14),
               shortcuts(docs.length),
               if (app.options['draft'] != null) ...[
@@ -177,12 +177,15 @@ class Home extends StatelessWidget {
                 ),
                 gap(6),
                 for (final d in docs) ...[documentPanel(d), gap(13)],
-                CustomPaint(
-                  painter: DashBorder(app.sub.withValues(alpha: .5)),
-                  child: TextButton.icon(
-                    onPressed: () => beginScan('choose'),
-                    icon: const Icon(Icons.add),
-                    label: Text(tr('إضافة مستمسك', 'Add document')),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: CustomPaint(
+                    painter: DashBorder(app.sub.withValues(alpha: .5)),
+                    child: TextButton.icon(
+                      onPressed: () => beginScan('choose'),
+                      icon: const Icon(Icons.add),
+                      label: Text(tr('إضافة مستمسك', 'Add document')),
+                    ),
                   ),
                 ),
                 if (docs.any((d) => app.ids('demo').contains(d.id)))
@@ -483,9 +486,9 @@ class ScanHero extends StatelessWidget {
       ][app.accent],
     );
     final mid = Color.lerp(deep, Color(darkColors[app.accent]), .39)!;
-    final colors = lux
+    final colors = lux && app.accent == 4
         ? const [Color(0xff946c3a), Color(0xff4d3c56), Color(0xff211a2d)]
-        : pro
+        : pro && app.accent == 0
         ? const [Color(0xff13234a), Color(0xff254d9c)]
         : app.accent == 2
         ? const [Color(0xff12aa94), Color(0xff007968), Color(0xff005049)]

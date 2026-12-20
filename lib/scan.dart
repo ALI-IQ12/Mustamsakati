@@ -882,12 +882,16 @@ class _EditorState extends State<Editor> {
               child: Row(
                 children: [
                   for (final (icon, delta) in [
-                    (Icons.arrow_left_rounded, const Offset(-1, 0)),
+                    (Icons.arrow_back_rounded, const Offset(-1, 0)),
                     (Icons.arrow_downward_rounded, const Offset(0, 1)),
                     (Icons.arrow_upward_rounded, const Offset(0, -1)),
-                    (Icons.arrow_right_rounded, const Offset(1, 0)),
+                    (Icons.arrow_forward_rounded, const Offset(1, 0)),
                   ])
                     IconButton(
+                      style: IconButton.styleFrom(
+                        backgroundColor: app.surface,
+                        side: BorderSide(color: app.line),
+                      ),
                       onPressed: () =>
                           change(moved(corners, active, delta * .002)),
                       icon: Icon(icon),

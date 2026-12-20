@@ -42,6 +42,39 @@ final class PhotoInsights {
         if(tiny!=b)tiny.recycle();
         return bits;
     }
+    // Same spatial grid, luminance, thresholds and weighting as quality() in the approved preview.
+    static Map<String,Object> quality(Bitmap b,double area){
+        int w=b.getWidth(),h=b.getHeight();
+        int[] l=new int[w*h],count=new int[16],hot=new int[16],block=new int[16];
+        b.getPixels(l,0,w,0,0,w,h);
+        for(int i=0;i<l.length;i++)l[i]=y(l[i]);
+        int n=0,bright=0,peaks=0;
+        double focus=0,sum=0;
+        for(int j=1;j<h-1;j++)for(int i=1;i<w-1;i++){
+            int a=j*w+i,t=l[a],k=j*4/h*4+i*4/w;
+            n++;sum+=t;block[k]+=t;count[k]++;
+            if(t>251){hot[k]++;bright++;}
+            int d=Math.abs(4*t-l[a-1]-l[a+1]-l[a-w]-l[a+w]);
+            focus+=Math.min(d*d,2200);if(d>32)peaks++;
+        }
+        n=Math.max(1,n);
+        double mean=sum/n,low=255,high=0;
+        boolean glare=false;
+        List<Integer> zones=new ArrayList<>();
+        for(int k=0;k<16;k++){
+            double average=block[k]/(double)Math.max(count[k],1);
+            low=Math.min(low,average);high=Math.max(high,average);
+            boolean over=hot[k]>.27*count[k]&&bright<.24*n&&mean<225;
+            if(over||average<60)zones.add(k);
+            glare|=over;
+        }
+        int clarity=(int)Math.round(Math.min(100,Math.max(0,(Math.sqrt(focus/n)-1)*7+peaks*220.0/n)));
+        int light=(int)Math.round(Math.max(0,100-Math.max(0,90-mean)*1.4-Math.max(0,mean-238)*2.5-Math.max(0,high-low-65)*.4));
+        int crop=area<.16?52:area>.98?76:96;
+        int score=(int)Math.round(Math.max(0,clarity*.44+light*.33+crop*.23-(glare?14:0)));
+        return Map.of("ratio",(double)w/h,"fingerprint",hash(b),"crop",crop,"clarity",clarity,"lighting",light,
+                "score",score,"glare",glare,"zones",zones);
+    }
     static Map<String,Object> inspect(Bitmap b){
         Bitmap tiny=Bitmap.createScaledBitmap(b,120,80,true);
         int[] light=new int[12];

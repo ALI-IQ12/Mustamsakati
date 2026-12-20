@@ -468,20 +468,12 @@ final class DocumentServices {
                 Document d=find(id);
                 List<Object> pages=new ArrayList<>();
                 for(File f:d.pages()){
-                    Bitmap b=ImagePipeline.decode(f,540);
-                    try {
-                        var m=new HashMap<>(PhotoInsights.inspect(b));
-                        m.put("fingerprint",PhotoInsights.hash(b));
-                        int dark=0,n=0;
-                        for(int y=0;y<b.getHeight();y+=3)for(int x=0;x<b.getWidth();x+=3)
-                            if(x<5||y<5||x>=b.getWidth()-5||y>=b.getHeight()-5){
-                                n++;if(PhotoInsights.y(b.getPixel(x,y))<54)dark++;
-                            }
-                        int crop=100-dark*80/Math.max(1,n);
-                        m.put("ratio",(double)b.getWidth()/b.getHeight());
-                        m.put("crop",crop);
-                        m.put("score",Math.max(0,(4*(int)m.get("clarity")+3*(int)m.get("lighting")+3*crop)/10-((boolean)m.get("glare")?10:0)));
-                        pages.add(m);
+                    Bitmap b=ImagePipeline.decode(f,420);
+                    try{
+                        double area=1;
+                        var recipe=store.editablePage(d,pages.size()).recipe();
+                        if(recipe!=null)area=Geometry.area(recipe.crop().points());
+                        pages.add(PhotoInsights.quality(b,area));
                     }finally{b.recycle();}
                 }
                 return pages;

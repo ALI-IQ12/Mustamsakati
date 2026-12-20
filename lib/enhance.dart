@@ -527,13 +527,16 @@ class _EnhanceState extends State<Enhance> {
                                   : const Icon(Icons.image_outlined),
                             ),
                             gap(4),
-                            Text(
-                              presetTitles[i],
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 10,
-                                color: preset == i ? app.color : app.sub,
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                presetTitles[i],
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: preset == i ? app.color : app.sub,
+                                ),
                               ),
                             ),
                           ],

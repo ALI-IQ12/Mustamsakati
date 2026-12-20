@@ -187,7 +187,9 @@ Widget documentPanel(Doc d) {
             aspectRatio: d.card ? 1.586 : 1.28,
             child: missing
                 ? CustomPaint(
-                    painter: DashBorder(app.color.withValues(alpha: .58)),
+                    foregroundPainter: DashBorder(
+                      app.color.withValues(alpha: .58),
+                    ),
                     child: Container(
                       padding: const EdgeInsets.all(6),
                       decoration: BoxDecoration(
@@ -324,7 +326,9 @@ Widget documentPanel(Doc d) {
               FutureBuilder<List<Data>>(
                 future: inspectDoc(d),
                 builder: (c, s) {
-                  final v = s.data?.firstOrNull?['score'];
+                  final v = s.data == null || s.data!.isEmpty
+                      ? null
+                      : s.data!.map((f) => f['score'] as int).reduce(math.min);
                   return InkWell(
                     onTap: () => qualitySheet(d),
                     child: tag(
@@ -436,9 +440,9 @@ Future<void> qualitySheet(Doc d) async {
                                         in (data['zones'] as List).cast<int>())
                                       Positioned(
                                         left: b.maxWidth * (k % 4) / 4,
-                                        top: b.maxHeight * (k ~/ 4) / 3,
+                                        top: b.maxHeight * (k ~/ 4) / 4,
                                         width: b.maxWidth / 4,
-                                        height: b.maxHeight / 3,
+                                        height: b.maxHeight / 4,
                                         child: Container(
                                           decoration: BoxDecoration(
                                             color: Colors.orange.withValues(
