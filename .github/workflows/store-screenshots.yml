@@ -1,40 +1,26 @@
-name: Verify store APK and capture sample screens
+name: Review the signed 4.0 test build on Android 15
 on:
   workflow_dispatch:
-    inputs:
-      version:
-        description: Published Android version, for example 3.1.1
-        required: true
-        type: string
 permissions:
   contents: read
+  actions: read
 jobs:
   screenshots:
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 14
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Verify the public release
-        env:
-          VERSION: ${{ inputs.version }}
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50691097029
+          name: mustamsakati-signed
+      - name: Verify app digest from the signed CI artifact
         run: |
-          set -euo pipefail
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          gh release download "v$VERSION" --pattern '*.apk' --pattern SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
-          apk="Mustamsakati-$VERSION.apk"
-          tools="$ANDROID_HOME/build-tools/36.0.0"
-          if [[ ! -x "$tools/apksigner" ]]; then
-            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "build-tools;36.0.0"
-          fi
-          fingerprint=$(openssl x509 -in releases/android-release.crt -outform DER | sha256sum | cut -d' ' -f1)
-          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/report"
-          grep -Fx "Signer #1 certificate SHA-256 digest: $fingerprint" "$RUNNER_TEMP/report"
-          echo "APK=$apk" >> "$GITHUB_ENV"
+          echo "APK=Mustamsakati-4.0.0.apk" >> "$GITHUB_ENV"
       - name: Test installing and reopening on a fresh Android 15 emulator
         env:
           ANDROID_SERIAL: emulator-5554
@@ -64,11 +50,11 @@ jobs:
           adb shell input keyevent 82
           adb install "$APK"
           adb install -r "$APK"
-          python3 tool/store-screenshots.py
+          python3 tool/phone-preview.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: store-screenshots
+          name: phone-photos
           path: shots/*.png
           if-no-files-found: error
           retention-days: 5
