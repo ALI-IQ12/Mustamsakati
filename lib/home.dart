@@ -128,7 +128,11 @@ class Home extends StatelessWidget {
               21,
             ),
             children: [
-              ScanHero(key: ValueKey((app.design, app.accent, app.english))),
+              RepaintBoundary(
+                child: ScanHero(
+                  key: ValueKey((app.design, app.accent, app.english)),
+                ),
+              ),
               gap(14),
               shortcuts(docs.length),
               if (app.options['draft'] != null) ...[
@@ -547,12 +551,20 @@ class ScanHero extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: CustomPaint(
-        painter: HeroPattern(app.design),
+        painter: pro ? const HeroPattern() : null,
         child: LayoutBuilder(
           builder: (context, size) {
             final w = size.maxWidth;
             return Stack(
               children: [
+                if (!pro)
+                  Positioned.fill(
+                    child: Image.asset(
+                      'assets/studio/pattern${app.design}.png',
+                      fit: BoxFit.fill,
+                      excludeFromSemantics: true,
+                    ),
+                  ),
                 PositionedDirectional(
                   end: pro ? w * .06 : w * .016,
                   top: pro ? 1 : 10,
@@ -627,34 +639,21 @@ class ScanHero extends StatelessWidget {
 }
 
 class HeroPattern extends CustomPainter {
-  final int style;
-  HeroPattern(this.style);
+  const HeroPattern();
   @override
   void paint(Canvas c, Size s) {
     final paint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = .7
-      ..color = Colors.white.withValues(alpha: style == 2 ? 0.14 : .069);
-    if (style == 1) {
-      for (double x = 0; x < s.width; x += 15)
-        c.drawLine(Offset(x, 0), Offset(x, s.height), paint);
-      for (double y = 0; y < s.height; y += 15)
-        c.drawLine(Offset(0, y), Offset(s.width, y), paint);
-      return;
-    }
-    for (double r = 9; r < s.width * 1.7; r += style == 2 ? 10 : 16)
-      c.drawOval(
-        Rect.fromCenter(
-          center: Offset(0, style == 2 ? s.height * 1.6 : -10),
-          width: r * 2,
-          height: r,
-        ),
-        paint,
-      );
+      ..color = Colors.white.withValues(alpha: .069);
+    for (double x = 0; x < s.width; x += 15)
+      c.drawLine(Offset(x, 0), Offset(x, s.height), paint);
+    for (double y = 0; y < s.height; y += 15)
+      c.drawLine(Offset(0, y), Offset(s.width, y), paint);
   }
 
   @override
-  bool shouldRepaint(HeroPattern old) => old.style != style;
+  bool shouldRepaint(HeroPattern old) => false;
 }
 
 class DashBorder extends CustomPainter {

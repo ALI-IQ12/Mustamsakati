@@ -551,6 +551,7 @@ Future<T?> sheet<T>(
   backgroundColor: Colors.transparent,
   barrierColor: app.dark ? Colors.black54 : const Color(0x77111d36),
   builder: (ctx) => BackdropFilter(
+    enabled: app.design == 1,
     filter: ImageFilter.blur(sigmaX: 3.3, sigmaY: 3.3),
     child: ListenableBuilder(
       listenable: app,

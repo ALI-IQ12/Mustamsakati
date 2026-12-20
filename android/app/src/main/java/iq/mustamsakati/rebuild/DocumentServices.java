@@ -162,8 +162,19 @@ final class DocumentServices {
                 alternate=detect.quad();
                 // A close-up ID can have a stronger border around its text.
                 double ratio=(double)preview.getWidth()/preview.getHeight();
-                boolean partial=card && Math.abs(Math.max(ratio,1/ratio)-85.6/53.98)<.13
-                        && Geometry.area(alternate.points())<.6;
+                // Only reject an interior panel on close-ups. A distant ID can occupy
+                // much less than 60% of a landscape camera image and still have four clean edges.
+                Point[] p=alternate.points();
+                double u=0,v=0;
+                for(int i=0;i<4;i++){
+                    Point a=p[i],b=p[(i+1)%4];
+                    double length=Math.hypot((a.x()-b.x())*ratio,a.y()-b.y());
+                    if((i&1)==0)u+=length;else v+=length;
+                }
+                double shape=Math.max(u,v)/Math.max(.0001,Math.min(u,v));
+                boolean supported=detect.detected()&&detect.weakEdge()<0&&Math.abs(shape-85.6/53.98)<.22;
+                boolean partial=card && !supported && Math.abs(Math.max(ratio,1/ratio)-85.6/53.98)<.13
+                        && Geometry.area(p)<.6;
                 if (partial || !alternate.valid())alternate=Quad.full();
                 if (detect.detected() && !partial && alternate.valid()) {
                     bounds=alternate;

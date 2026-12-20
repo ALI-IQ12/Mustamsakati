@@ -166,6 +166,23 @@ public final class ScanSmoke extends Instrumentation {
                 scan(imported, false);
             } finally { resolver.delete(uri, null, null); }
 
+            // Regression: do not replace the correctly detected smaller card with the entire frame.
+            try(InputStream sample=target.getAssets().open("flutter_assets/assets/samples/00.jpg")){
+                String distant=(String)call("sample",Map.of("image",sample.readAllBytes(),"variant",3));
+                try{
+                    var photo=(Map<?,?>)call("analyze",Map.of("source",distant,"card",true,"index",-1));
+                    var points=(List<?>)photo.get("auto");
+                    double[] x={180,1096,1096,180},y={110,110,688,688};
+                    double worst=0;
+                    for(int j=0;j<4;j++){
+                        double dx=((Number)points.get(2*j)).doubleValue()*1320-x[j];
+                        double dy=((Number)points.get(2*j+1)).doubleValue()*900-y[j];
+                        worst=Math.max(worst,Math.hypot(dx,dy)/916);
+                    }
+                    result.putString("far",String.valueOf(worst));
+                    check(worst<.03,"Distant sample corner error "+worst);
+                }finally{call("discard",Map.of("path",distant));}
+            }
             Map<?,?> stats=(Map<?,?>)call("engine",Map.of());
             check(Boolean.TRUE.equals(stats.get("lite")) && Boolean.TRUE.equals(stats.get("cv"))
                 && ((Number)stats.get("runs")).longValue()>0 && ((Number)stats.get("passes")).longValue()>0,"Vision engine failed "+stats);
