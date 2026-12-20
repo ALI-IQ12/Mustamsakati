@@ -198,6 +198,12 @@ public final class ScannerChecks {
     }
 
     private static void cameraQuality() {
+        var q=Geometry.Quad.full();
+        require(!CameraQuality.stable(null,new DocumentDetector.Result(q,.94)), "capture requires history");
+        require(!CameraQuality.stable(q,new DocumentDetector.Result(q,.97,2)), "weak edge must hold shutter");
+        require(!CameraQuality.stable(q,new DocumentDetector.Result(q,.49)), "bad confidence must hold shutter");
+        require(CameraQuality.stable(q,new DocumentDetector.Result(q,.94)), "stationary edges");
+
         final int size = 120;
         byte[] backdrop = new byte[size * size];
         Arrays.fill(backdrop, (byte) 100);

@@ -466,6 +466,7 @@ Future<void> scanSettings() async {
             onChanged: (v) => app.set('enhance', v),
           ),
           for (final (key, name) in [
+            ('quick', tr('مسح سريع', 'Quick scan')),
             ('steady', tr('التقاط عند الثبات', 'Capture when steady')),
             ('burst', tr('اختيار أوضح لقطة من ثلاث', 'Best of three')),
             ('buzz', tr('اهتزاز خفيف', 'Light haptics')),

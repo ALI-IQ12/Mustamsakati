@@ -23,6 +23,7 @@ Future<bool> abandon() => confirm(
 
 Future<void> replacePhoto(Data item) async {
   final d = app.docs.where((d) => d.id == item['id']).firstOrNull;
+  if (app.options['draft'] != null) await clearDraft();
   await acquire(item['category'], 'choose', existing: d, index: item['index']);
 }
 

@@ -575,8 +575,12 @@ Future<void> aboutStudio() async {
             () async {
               final before = stats['runs'] as int;
               int n = 0, total = 0;
-              for (final id in ['00', '01', '10']) {
-                final path = await samplePath(id);
+              final details = <String>[];
+              for (final id in ['00', '10', 'far']) {
+                final path = await samplePath(
+                  id == 'far' ? '00' : id,
+                  variant: id == 'far' ? 3 : 0,
+                );
                 if (path == null) continue;
                 try {
                   final sw = Stopwatch()..start();
@@ -589,7 +593,30 @@ Future<void> aboutStudio() async {
                     }),
                   );
                   total += sw.elapsedMilliseconds;
-                  if (r != null && r['uncertain'] == false) n++;
+                  if (r != null) {
+                    final q = decodeQuad(r['auto']);
+                    final target = id == 'far'
+                        ? const Rect.fromLTWH(180, 110, 916, 578)
+                        : const Rect.fromLTWH(90, 90, 1140, 720);
+                    final truth = [
+                      target.topLeft,
+                      target.topRight,
+                      target.bottomRight,
+                      target.bottomLeft,
+                    ];
+                    double error = 0;
+                    for (int j = 0; j < 4; j++)
+                      error = math.max(
+                        error,
+                        (q[j].scale(1320, 900) - truth[j]).distance /
+                            target.width *
+                            100,
+                      );
+                    if (error < 3) n++;
+                    details.add(
+                      "${id == 'far' ? tr('بطاقة بعيدة', 'Distant') : localTitle(types[id == '00' ? 0 : 1])} · ${error.toStringAsFixed(1)}% · ${sw.elapsedMilliseconds} ms",
+                    );
+                  }
                 } finally {
                   await invoke('discard', {'path': path});
                 }
@@ -597,11 +624,23 @@ Future<void> aboutStudio() async {
               stats = asMap(await invoke('engine'));
               if (c.mounted)
                 set(
-                  () => result = tr(
-                    'حدود موثوقة في $n من 3 · متوسط ${total ~/ 3} مللي ثانية · ${stats['runs'] - before} استدلال LiteRT',
-                    'Confident $n/3 · mean ${total ~/ 3} ms · ${stats['runs'] - before} LiteRT inferences',
-                  ),
+                  () => result =
+                      tr(
+                        'انحراف الزوايا دون 3٪ في $n من 3 · متوسط ${total ~/ 3} مللي ثانية · ${stats['runs'] - before} استدلال LiteRT',
+                        'Corner error under 3% · $n/3 · mean ${total ~/ 3} ms · ${stats['runs'] - before} LiteRT inferences',
+                      ) +
+                      '\n' +
+                      details.join('\n'),
                 );
+            },
+          ),
+          gap(),
+          action(
+            Icons.camera_alt_outlined,
+            tr('تجربة التصوير بنموذج', 'Camera simulation'),
+            () {
+              Navigator.pop(c);
+              page(const DemoCamera());
             },
           ),
           gap(),
@@ -706,7 +745,15 @@ void updateDraft(Data values) {
   if (app.options['draft'] == null) return;
   app.set('draft', {
     ...asMap(app.options['draft']),
-    for (final k in ['quad', 'turns', 'mode', 'strength', 'masks', 'redraw'])
+    for (final k in [
+      'quad',
+      'turns',
+      'mode',
+      'strength',
+      'masks',
+      'redraw',
+      'resumeEnhance',
+    ])
       if (values.containsKey(k)) k: values[k],
   });
 }
@@ -715,10 +762,276 @@ Future<void> recoverDraft() async {
   final draft = asMap(app.options['draft']);
   final data = await work(() => analyzeImage(draft));
   if (data == null) return;
-  final saved = await page<Doc>(Editor({...data, ...draft}, ''));
+  if (draft['redraw'] == true && draft['resumeEnhance'] != true)
+    draft['masks'] = [];
+  final saved = await page<Doc>(
+    Editor({
+      ...data,
+      ...draft,
+      'existing': draft['resumeEnhance'] ?? draft['existing'],
+    }, ''),
+  );
   if (saved != null) {
     app.selected.add(saved.id);
     await app.load();
   }
   await clearDraft();
+}
+
+String sideLabel(Data item) {
+  final i = item['index'] as int;
+  final d = app.docs.where((e) => e.id == item['id']).firstOrNull;
+  final k = i < 0 ? d?.pages.length ?? 0 : i;
+  final String face =
+      d?.face(k) ??
+      (isCard(item['category'])
+          ? tr('الوجه الأمامي', 'Front')
+          : tr('الصفحة الأولى', 'Page 1'));
+  return '${localTitle(item['category'])} · $face';
+}
+
+List<int> autoProfile(Data item) {
+  if (app.options['enhance'] == false) return [0, 0, 0, 0, 0, 0, 0];
+  final s = app.strength;
+  if (!isCard(item['category']) && app.options['strength'] == null) {
+    s[1] = (s[1] * 1.16).round();
+    s[3] = (s[3] * 1.1).round();
+    s[4] = (s[4] * .45).round();
+  }
+  return [item['blue'] == true ? 3 : 0, ...s];
+}
+
+Future<bool> quickReview(Data state) async {
+  final profile = autoProfile(state);
+  final args = {
+    for (final k in ['id', 'category', 'title', 'index', 'source']) k: state[k],
+    'quad': state['auto'],
+    'turns': 0,
+    'strength': profile.skip(1).toList(),
+    'mode': profile.first,
+  };
+  final pic = await work(() => invoke('process', args).then(asMap));
+  if (pic == null) return false;
+  final accept = await sheet<bool>(
+    () => tr('مسح سريع', 'Quick scan'),
+    (c) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(13),
+          child: Image.memory(pic['after'], height: 220, fit: BoxFit.contain),
+        ),
+        gap(),
+        hint(
+          tr(
+            'تأكّد من ظهور الحواف والمعلومات كاملة.',
+            'Check that no details or edges are missing.',
+          ),
+        ),
+        gap(),
+        action(
+          Icons.print_outlined,
+          tr('حفظ ومعاينة الطباعة', 'Save and preview'),
+          () => Navigator.pop(c, true),
+          main: true,
+        ),
+        gap(8),
+        action(
+          Icons.crop,
+          tr('تعديل الحدود والتحسين', 'Edit edges and effects'),
+          () => Navigator.pop(c, false),
+        ),
+      ],
+    ),
+  );
+  if (accept != true) return false;
+  final doc = await work(() async => Doc(asMap(await invoke('save', args))));
+  if (doc == null) return false;
+  app.selected.add(doc.id);
+  await app.load();
+  await app.persist();
+  if (app.options['draft'] != null) await clearDraft();
+  await output('preview');
+  return true;
+}
+
+class DemoCamera extends StatefulWidget {
+  const DemoCamera({super.key});
+  @override
+  State<DemoCamera> createState() => _DemoCameraState();
+}
+
+class _DemoCameraState extends State<DemoCamera> {
+  int index = 0;
+  Future<void> capture() async {
+    final path = await samplePath('00', variant: index);
+    if (path == null) return;
+    try {
+      final saved = await editImage(
+        types.first,
+        null,
+        -1,
+        path,
+        true,
+        checkSimilar: false,
+      );
+      if (saved != null) {
+        app.set('demo', [...app.ids('demo'), saved.id]);
+        if (mounted) Navigator.pop(context);
+      }
+    } finally {
+      await invoke('discard', {'path': path});
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = const [
+      Color(0xff41edab),
+      Color(0xffffb448),
+      Color(0xffff6b71),
+    ][index];
+    final message = [
+      tr('جاهز للالتقاط', 'Ready'),
+      tr('غيّر زاوية الإضاءة', 'Change lighting'),
+      tr('أظهر الحافة اليسرى', 'Show left edge'),
+    ][index];
+    return Scaffold(
+      appBar: AppBar(title: heading(tr('تصوير المستمسك', 'Camera simulation'))),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            children: [
+              Expanded(
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: const Color(0xff15181a),
+                    borderRadius: BorderRadius.circular(22),
+                  ),
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Center(
+                        child: AspectRatio(
+                          aspectRatio: 1320 / 900,
+                          child: ColoredBox(
+                            color: Colors.blueGrey,
+                            child: ClipRect(
+                              child: FractionalTranslation(
+                                translation: Offset(
+                                  index == 2 ? -235 / 1320 : 0,
+                                  0,
+                                ),
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    Image.asset('assets/samples/00.jpg'),
+                                    if (index == 1)
+                                      const DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          gradient: RadialGradient(
+                                            center: Alignment(.30, -.14),
+                                            radius: .24,
+                                            colors: [
+                                              Colors.white,
+                                              Colors.white,
+                                              Colors.transparent,
+                                            ],
+                                            stops: [0, .2, 1],
+                                          ),
+                                        ),
+                                      ),
+                                    FractionallySizedBox(
+                                      widthFactor: 1140 / 1320,
+                                      heightFactor: .8,
+                                      child: Container(
+                                        decoration: BoxDecoration(
+                                          border: Border.all(
+                                            color: accent,
+                                            width: 2,
+                                          ),
+                                          color: accent.withValues(alpha: .10),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned(bottom: 18, child: tag(message, accent)),
+                    ],
+                  ),
+                ),
+              ),
+              gap(),
+              hint(
+                tr(
+                  'محاكاة الكاميرا · جرّب أوضاع التحديد',
+                  'Sample camera · try different conditions',
+                ),
+              ),
+              gap(),
+              Row(
+                children: [
+                  for (int i = 0; i < 3; i++)
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 3),
+                        child: OutlinedButton(
+                          onPressed: () => setState(() => index = i),
+                          style: OutlinedButton.styleFrom(
+                            padding: EdgeInsets.zero,
+                            backgroundColor: i == index ? app.tint : null,
+                            side: BorderSide(
+                              color: i == index ? accent : app.line,
+                            ),
+                          ),
+                          child: fitLabel(
+                            [
+                              tr('ثابت', 'Stable'),
+                              tr('انعكاس', 'Glare'),
+                              tr('حافة ناقصة', 'Missing edge'),
+                            ][i],
+                            size: 12,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              gap(15),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  IconButton(
+                    onPressed: () {
+                      Navigator.pop(context);
+                      acquire(types.first, 'camera');
+                    },
+                    icon: const Icon(Icons.camera_alt_outlined),
+                  ),
+                  IconButton.filled(
+                    onPressed: capture,
+                    iconSize: 50,
+                    icon: const Icon(Icons.lens),
+                  ),
+                  IconButton(
+                    onPressed: () {
+                      Navigator.pop(context);
+                      acquire(types.first, 'gallery');
+                    },
+                    icon: const Icon(Icons.photo_library_outlined),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

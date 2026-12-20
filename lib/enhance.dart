@@ -46,12 +46,15 @@ class Enhance extends StatefulWidget {
 
 class _EnhanceState extends State<Enhance> {
   Data get item => widget.item;
-  late final presets = profiles(item['blue'] == true);
+  late final presets = profiles(item['blue'] == true)
+    ..[1] = autoProfile({...item, 'blue': item['blue'] == true});
   late int mode =
       item['mode'] ?? (app.options['enhance'] == false ? 0 : presets[1].first);
   late List<int> strength = tuning(
     item['strength'] ??
-        (app.options['enhance'] == false ? List.filled(6, 0) : app.strength),
+        (app.options['enhance'] == false
+            ? List.filled(6, 0)
+            : presets[1].skip(1).toList()),
   );
   late List<Rect> masks = unpackMasks(item['masks'] ?? []);
   late int preset = presets.indexWhere(
@@ -94,6 +97,33 @@ class _EnhanceState extends State<Enhance> {
     super.dispose();
   }
 
+  final past = <Data>[], future = <Data>[];
+  Data capture() => {
+    'mode': mode,
+    'preset': preset,
+    'strength': [...strength],
+    'masks': [...masks],
+  };
+  void checkpoint() {
+    future.clear();
+    past.add(capture());
+    if (past.length > 40) past.removeAt(0);
+  }
+
+  void restore(List<Data> from, List<Data> to) {
+    if (from.isEmpty) return;
+    to.add(capture());
+    final state = from.removeLast();
+    setState(() {
+      mode = state['mode'];
+      preset = state['preset'];
+      strength = List<int>.from(state['strength']);
+      masks = List<Rect>.from(state['masks']);
+      dirty = true;
+      preview();
+    });
+  }
+
   void preview() {
     timer?.cancel();
     final ticket = ++seq;
@@ -101,6 +131,11 @@ class _EnhanceState extends State<Enhance> {
     error = false;
     timer = Timer(const Duration(milliseconds: 120), () async {
       try {
+        updateDraft({
+          ...args(),
+          'resumeEnhance': true,
+          'redraw': item['redraw'] == true,
+        });
         final result = asMap(
           await invoke('process', {
             ...args(),
@@ -127,6 +162,7 @@ class _EnhanceState extends State<Enhance> {
   void adjust(int index) {
     setState(() {
       dirty = true;
+      checkpoint();
       preset = index;
       mode = presets[index].first;
       strength = presets[index].skip(1).toList();
@@ -140,7 +176,9 @@ class _EnhanceState extends State<Enhance> {
     final changed = await page<List<Rect>>(MaskEditor(rendered!, masks));
     if (changed != null && mounted)
       setState(() {
+        checkpoint();
         masks = changed;
+        updateDraft(args());
         dirty = true;
       });
   }
@@ -377,14 +415,25 @@ class _EnhanceState extends State<Enhance> {
       },
       child: Scaffold(
         appBar: AppBar(
-          title: heading(tr('تحسين الصورة', 'Enhance'), size: 18),
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              heading(tr('تحسين الصورة', 'Enhance'), size: 18),
+              FittedBox(fit: BoxFit.scaleDown, child: hint(sideLabel(item))),
+            ],
+          ),
           actions: [
             TextButton(
               onPressed: () => setState(() => compare = !compare),
-              child: Text(
-                compare
-                    ? tr('إخفاء المقارنة', 'Hide split')
-                    : tr('مقارنة', 'Compare'),
+              style: TextButton.styleFrom(
+                backgroundColor: compare ? app.tint : null,
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.compare, size: 17),
+                  gap(5),
+                  Text(tr('مقارنة', 'Compare')),
+                ],
               ),
             ),
           ],
@@ -393,16 +442,22 @@ class _EnhanceState extends State<Enhance> {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
           children: [
             Container(
-              height: MediaQuery.sizeOf(context).height * .30,
+              height: math.max(
+                196.0,
+                MediaQuery.sizeOf(context).height -
+                    MediaQuery.paddingOf(context).vertical -
+                    384,
+              ),
               decoration: BoxDecoration(
-                color: app.surface,
+                color: app.dark ? app.surface : const Color(0xffe7edf3),
                 borderRadius: BorderRadius.circular(19),
               ),
               clipBehavior: Clip.antiAlias,
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  photo(),
+                  const CustomPaint(painter: DotGrid()),
+                  Padding(padding: const EdgeInsets.all(10), child: photo()),
                   Positioned(
                     left: 5,
                     bottom: 4,
@@ -431,13 +486,13 @@ class _EnhanceState extends State<Enhance> {
               ),
             gap(10),
             SizedBox(
-              height: 91,
+              height: 69,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: presets.length,
                 separatorBuilder: (_, _) => gap(7),
                 itemBuilder: (c, pos) {
-                  final i = const [0, 1, 5, 2, 3, 4, 6, 7, 8][pos];
+                  final i = const [0, 1, 2, 3, 4, 6, 5, 7, 8][pos];
                   return Semantics(
                     selected: preset == i,
                     button: true,
@@ -445,11 +500,11 @@ class _EnhanceState extends State<Enhance> {
                       borderRadius: BorderRadius.circular(12),
                       onTap: () => adjust(i),
                       child: SizedBox(
-                        width: 69,
+                        width: (MediaQuery.sizeOf(context).width - 70) / 7,
                         child: Column(
                           children: [
                             Container(
-                              height: 53,
+                              height: 38,
                               width: 68,
                               padding: const EdgeInsets.all(3),
                               clipBehavior: Clip.antiAlias,
@@ -477,7 +532,7 @@ class _EnhanceState extends State<Enhance> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 12,
+                                fontSize: 10,
                                 color: preset == i ? app.color : app.sub,
                               ),
                             ),
@@ -490,7 +545,7 @@ class _EnhanceState extends State<Enhance> {
               ),
             ),
             SizedBox(
-              height: 75,
+              height: 63,
               child: ListView(
                 scrollDirection: Axis.horizontal,
                 children: [
@@ -506,8 +561,8 @@ class _EnhanceState extends State<Enhance> {
                           onTap: () => setState(() => tool = i),
                           borderRadius: BorderRadius.circular(13),
                           child: Container(
-                            constraints: const BoxConstraints(minWidth: 61),
-                            padding: const EdgeInsets.symmetric(horizontal: 9),
+                            width: (MediaQuery.sizeOf(context).width - 70) / 6,
+                            padding: const EdgeInsets.symmetric(horizontal: 2),
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
@@ -516,11 +571,23 @@ class _EnhanceState extends State<Enhance> {
                                   color: tool == i ? app.color : app.sub,
                                 ),
                                 gap(5),
-                                Text(
-                                  filters[i],
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: tool == i ? app.color : app.sub,
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    app.english
+                                        ? filters[i]
+                                        : const [
+                                            'السكنر',
+                                            'الظلال',
+                                            'الغشاوة',
+                                            'البقع',
+                                            'الألوان',
+                                            'الوضوح',
+                                          ][i],
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: tool == i ? app.color : app.sub,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -540,6 +607,7 @@ class _EnhanceState extends State<Enhance> {
                     value: strength[tool].toDouble(),
                     max: 100,
                     divisions: 100,
+                    onChangeStart: (_) => checkpoint(),
                     onChanged: (v) => setState(() {
                       dirty = true;
                       preset = -1;
@@ -551,30 +619,47 @@ class _EnhanceState extends State<Enhance> {
                 Text('${strength[tool]}%'),
               ],
             ),
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              children: [
-                TextButton.icon(
-                  onPressed: ready ? redact : null,
-                  icon: const Icon(Icons.visibility_off_outlined),
-                  label: Text(tr('حجب بيانات', 'Redact')),
-                ),
-                TextButton.icon(
-                  onPressed: ready
-                      ? () async {
-                          if (await quality({...item, ...rendered!}) && mounted)
-                            leave('replace');
-                        }
-                      : null,
-                  icon: const Icon(Icons.fact_check_outlined),
-                  label: Text(tr('فحص', 'Check')),
-                ),
-                TextButton.icon(
-                  onPressed: ready ? export : null,
-                  icon: const Icon(Icons.download),
-                  label: Text(tr('تنزيل', 'JPG')),
-                ),
-              ],
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                children: [
+                  TextButton.icon(
+                    onPressed: ready ? redact : null,
+                    icon: const Icon(Icons.visibility_off_outlined),
+                    label: Text(tr('حجب بيانات', 'Redact')),
+                  ),
+                  TextButton.icon(
+                    onPressed: ready
+                        ? () async {
+                            if (await quality({...item, ...rendered!}) &&
+                                mounted)
+                              leave('replace');
+                          }
+                        : null,
+                    icon: const Icon(Icons.fact_check_outlined),
+                    label: Text(tr('فحص', 'Check')),
+                  ),
+                  TextButton.icon(
+                    onPressed: ready ? export : null,
+                    icon: const Icon(Icons.download),
+                    label: Text(tr('تنزيل', 'JPG')),
+                  ),
+                  IconButton(
+                    tooltip: tr('تراجع', 'Undo'),
+                    onPressed: past.isEmpty
+                        ? null
+                        : () => restore(past, future),
+                    icon: const Icon(Icons.undo),
+                  ),
+                  IconButton(
+                    tooltip: tr('إعادة', 'Redo'),
+                    onPressed: future.isEmpty
+                        ? null
+                        : () => restore(future, past),
+                    icon: const Icon(Icons.redo),
+                  ),
+                ],
+              ),
             ),
           ],
         ),

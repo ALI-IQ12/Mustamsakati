@@ -539,3 +539,136 @@ class Marks extends CustomPainter {
   @override
   bool shouldRepaint(Marks old) => false;
 }
+
+class MiniSheet extends StatefulWidget {
+  final String revision;
+  const MiniSheet(this.revision, {super.key});
+  @override
+  State<MiniSheet> createState() => _MiniSheetState();
+}
+
+class _MiniSheetState extends State<MiniSheet> {
+  List<Data> plan = [];
+  Timer? timer;
+  void refresh() {
+    timer?.cancel();
+    final rev = widget.revision;
+    timer = Timer(const Duration(milliseconds: 130), () async {
+      try {
+        final next = await sheets();
+        if (mounted && widget.revision == rev) setState(() => plan = next);
+      } catch (_) {
+        if (mounted) setState(() => plan = []);
+      }
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    refresh();
+  }
+
+  @override
+  void didUpdateWidget(MiniSheet old) {
+    super.didUpdateWidget(old);
+    if (old.revision != widget.revision) refresh();
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext c) {
+    if (plan.isEmpty) return const SizedBox.shrink();
+    final s = plan.first;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: panel(
+        Row(
+          children: [
+            SizedBox(
+              height: 110,
+              child: AspectRatio(
+                aspectRatio: s['width'] / s['height'],
+                child: ColoredBox(
+                  color: Colors.white,
+                  child: LayoutBuilder(
+                    builder: (c, b) {
+                      final scale = b.maxWidth / s['width'];
+                      return Stack(
+                        textDirection: TextDirection.ltr,
+                        children: [
+                          for (final Data box in s['boxes'])
+                            Positioned(
+                              left: box['x'] * scale,
+                              top: box['y'] * scale,
+                              width: box['w'] * scale,
+                              height: box['h'] * scale,
+                              child: CustomPaint(
+                                painter: printOptions['guides']
+                                    ? Marks()
+                                    : null,
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(
+                                    scale * box['radius'],
+                                  ),
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      if (app.private)
+                                        ColoredBox(color: app.line)
+                                      else
+                                        RotatedBox(
+                                          quarterTurns: box['turn'] ? 1 : 0,
+                                          child: Image.file(
+                                            File(box['path']),
+                                            fit: BoxFit.fill,
+                                            cacheWidth: 140,
+                                            errorBuilder: (_, _, _) =>
+                                                const SizedBox(),
+                                          ),
+                                        ),
+                                      if (printOptions['water'] != '')
+                                        Transform.rotate(
+                                          angle: -.42,
+                                          child: fitLabel(
+                                            printOptions['water'],
+                                            size: 7,
+                                            color: Colors.black45,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+            gap(16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  heading(tr('معاينة سريعة', 'Quick preview'), size: 15),
+                  hint(
+                    '${plan.length} ${tr('صفحة', 'pages')} · ${s['width']} × ${s['height']} mm',
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        color: app.fill,
+      ),
+    );
+  }
+}

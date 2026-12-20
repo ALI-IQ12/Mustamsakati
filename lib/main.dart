@@ -111,17 +111,6 @@ const englishTypes = [
   'Driving licence',
   'Official document',
 ];
-const typeIcons = [
-  Icons.badge_outlined,
-  Icons.home_outlined,
-  Icons.public,
-  Icons.table_chart_outlined,
-  Icons.assignment_ind_outlined,
-  Icons.credit_card,
-  Icons.directions_car_outlined,
-  Icons.drive_eta_outlined,
-  Icons.article_outlined,
-];
 String localTitle(String title) {
   int i = types.indexOf(title);
   return i < 0 ? title : tr(title, englishTypes[i]);

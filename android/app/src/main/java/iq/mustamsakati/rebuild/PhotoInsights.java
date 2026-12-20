@@ -28,7 +28,11 @@ final class PhotoInsights {
         while(Math.max(options.outWidth,options.outHeight)/options.inSampleSize>800) options.inSampleSize*=2;
         Bitmap b=BitmapFactory.decodeByteArray(jpeg,0,jpeg.length,options);
         if(b==null)return -1;
-        try{return focus(b);} finally{b.recycle();}
+        try{
+            double sharp=focus(b);
+            var m=inspect(b);
+            return sharp*((boolean)m.get("glare")?.68:1)*(.85+.0015*(int)m.get("lighting"));
+        } finally{b.recycle();}
     }
     static long hash(Bitmap b){
         Bitmap tiny=Bitmap.createScaledBitmap(b,9,8,true);

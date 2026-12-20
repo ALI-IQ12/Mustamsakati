@@ -321,6 +321,15 @@ Future<Doc?> editImage(
     await clearDraft();
   }
   await stash(state);
+  if (path != null &&
+      app.quick &&
+      app.options['detect'] != false &&
+      step.isEmpty &&
+      data['uncertain'] == false &&
+      data['soft'] != true &&
+      data['glare'] != true &&
+      await quickReview(state))
+    return null;
   final saved = await page<Doc>(Editor(state, step));
   if (app.options['draft'] != null) await clearDraft();
   if (saved != null) {
@@ -383,19 +392,27 @@ class _EditorState extends State<Editor> {
       : decodeQuad(data['auto']);
   final history = <(int, List<Offset>)>[];
   final future = <(int, List<Offset>)>[];
+  final view = TransformationController();
   bool snap = true;
   int active = 0;
   Timer? _timer;
   void snapshot() {
     _timer?.cancel();
     _timer = Timer(const Duration(milliseconds: 400), () {
-      if (mounted) updateDraft({'quad': flatten(corners), 'turns': turns});
+      if (mounted)
+        updateDraft({
+          'quad': flatten(corners),
+          'turns': turns,
+          'resumeEnhance': false,
+          if ((data['masks'] as List? ?? []).isNotEmpty) 'redraw': true,
+        });
     });
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    view.dispose();
     super.dispose();
   }
 
@@ -405,11 +422,7 @@ class _EditorState extends State<Editor> {
   @override
   void initState() {
     super.initState();
-    if (data['existing'] == true ||
-        app.quick &&
-            data['uncertain'] == false &&
-            data['soft'] != true &&
-            data['glare'] != true)
+    if (data['existing'] == true || data['resumeEnhance'] == true)
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) process();
       });
@@ -545,7 +558,10 @@ class _EditorState extends State<Editor> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             heading(tr('ضبط الحواف', 'Crop edges')),
-            hint('${localTitle(data['category'])} ${widget.step}'),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: hint('${sideLabel(data)} ${widget.step}'),
+            ),
           ],
         ),
         actions: [
@@ -628,6 +644,7 @@ class _EditorState extends State<Editor> {
                     math.min(box.maxWidth, box.maxHeight) * .39,
                   );
                   return InteractiveViewer(
+                    transformationController: view,
                     maxScale: 4,
                     panEnabled: !dragging,
                     scaleEnabled: !dragging,
@@ -696,7 +713,9 @@ class _EditorState extends State<Editor> {
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(20),
                         child: ColoredBox(
-                          color: const Color(0xff0e1013),
+                          color: app.dark
+                              ? const Color(0xff0e1013)
+                              : const Color(0xffe7edf3),
                           child: Stack(
                             fit: StackFit.expand,
                             children: [
@@ -706,13 +725,38 @@ class _EditorState extends State<Editor> {
                                 painter: CropLines(
                                   [for (final p in corners) screen(p)],
                                   active,
-                                  app.color,
+                                  Color(darkColors[app.accent]),
                                   rect,
                                   (data['weakEdge'] ?? -1) < 0
                                       ? -1
                                       : ((data['weakEdge'] as int) + turns) % 4,
                                 ),
                               ),
+                              if (!dragging)
+                                Positioned(
+                                  left: 8,
+                                  bottom: 8,
+                                  child: IconButton.filled(
+                                    tooltip: tr('تكبير', 'Zoom'),
+                                    style: IconButton.styleFrom(
+                                      backgroundColor: Colors.black54,
+                                      foregroundColor: Colors.white,
+                                    ),
+                                    icon: const Icon(Icons.zoom_in),
+                                    onPressed: () {
+                                      view.value = view.value.isIdentity()
+                                          ? (Matrix4.identity()
+                                              ..translateByDouble(
+                                                -box.maxWidth / 2,
+                                                -box.maxHeight / 2,
+                                                0,
+                                                1,
+                                              )
+                                              ..scaleByDouble(2, 2, 1, 1))
+                                          : Matrix4.identity();
+                                    },
+                                  ),
+                                ),
                               if (dragging)
                                 Positioned(
                                   left: focus.dx < box.maxWidth / 2
@@ -789,13 +833,13 @@ class _EditorState extends State<Editor> {
                     in <(IconData, String, VoidCallback)>[
                       (
                         Icons.crop_free_rounded,
-                        tr('تلقائي', 'Auto'),
+                        tr('تحديد ذكي', 'Auto'),
                         () => chooseOne(adjusted('auto')),
                       ),
                       (Icons.layers_outlined, tr('بديل', 'Alt'), chooseBounds),
                       (
                         Icons.fit_screen_outlined,
-                        tr('كاملة', 'Full'),
+                        tr('صورة كاملة', 'Full'),
                         () => change(fullQuad),
                       ),
                       (
@@ -897,7 +941,7 @@ class DotGrid extends CustomPainter {
   const DotGrid();
   @override
   void paint(Canvas c, Size size) {
-    final p = Paint()..color = Colors.white12;
+    final p = Paint()..color = app.dark ? Colors.white12 : Colors.black12;
     for (double x = 10; x < size.width; x += 15) {
       for (double y = 10; y < size.height; y += 15) {
         c.drawCircle(Offset(x, y), .9, p);

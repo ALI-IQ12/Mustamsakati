@@ -201,9 +201,10 @@ Widget archiveItem(Doc d) => panel(
   pad: 10,
 );
 
-Future<String?> samplePath(String id) => work(() async {
+Future<String?> samplePath(String id, {int variant = 0}) => work(() async {
   final bytes = await rootBundle.load('assets/samples/$id.jpg');
   return await invoke('sample', {
+        'variant': variant,
         'image': bytes.buffer.asUint8List(
           bytes.offsetInBytes,
           bytes.lengthInBytes,

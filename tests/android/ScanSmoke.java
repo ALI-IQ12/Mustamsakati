@@ -114,6 +114,9 @@ public final class ScanSmoke extends Instrumentation {
         Map<?,?> pdf=(Map<?,?>)call("pdf",options);
         check(pdf.get("count").equals(1),"unexpected PDF pages");
         call("discard",Map.of("path",pdf.get("path")));
+        var strip=(Map<?,?>)call("calibration",Map.of());
+        check(new File((String)strip.get("path")).length()>100,"missing calibration strip");
+        call("discard",Map.of("path",strip.get("path")));
         call("delete", Map.of("id", doc.get("id")));
     }
 

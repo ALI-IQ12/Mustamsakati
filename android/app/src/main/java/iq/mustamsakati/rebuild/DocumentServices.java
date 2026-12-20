@@ -500,7 +500,27 @@ final class DocumentServices {
             case "exportJpeg":return exportJpeg(c);
             case "archivePass":return archivePass(c);
             case "sample": {
-                byte[] bytes=c.argument("image");File dest=capture();Files.write(dest.toPath(),bytes);return dest.getPath();
+                byte[] bytes=c.argument("image");File dest=capture();
+                Integer variant=c.argument("variant");
+                if(variant!=null&&variant>0){
+                    Bitmap src=BitmapFactory.decodeByteArray(bytes,0,bytes.length);
+                    if(src==null)throw new IOException();
+                    Bitmap frame=Bitmap.createBitmap(1320,900,Bitmap.Config.ARGB_8888);
+                    try{
+                        Canvas canvas=new Canvas(frame);canvas.drawColor(0xff323943);
+                        Paint paint=new Paint(Paint.FILTER_BITMAP_FLAG);
+                        if(variant==3)canvas.drawBitmap(src,new Rect(90,90,1230,810),new Rect(180,110,1096,688),paint);
+                        else {
+                            canvas.drawBitmap(src,variant==2?-235:0,0,paint);
+                            if(variant==1){
+                                paint.setShader(new RadialGradient(860,386,215,new int[]{Color.WHITE,Color.WHITE,0x00ffffff},new float[]{0,.2f,1},Shader.TileMode.CLAMP));
+                                canvas.drawCircle(860,386,215,paint);
+                            }
+                        }
+                        bytes=jpeg(frame);
+                    }finally{src.recycle();frame.recycle();}
+                }
+                Files.write(dest.toPath(),bytes);return dest.getPath();
             }
             case "resize": store.resizeCard(find(id),new CardSize(c.argument("width"),c.argument("height"))); return true;
             case "delete": store.delete(find(id)); return true;
@@ -511,7 +531,8 @@ final class DocumentServices {
             case "process":return process(c);
             case "calibration":{
                 File f=new File(TransferProvider.folder(ctx,"exports"),UUID.randomUUID()+".pdf");
-                try(android.graphics.pdf.PdfDocument pdf=new android.graphics.pdf.PdfDocument()){
+                android.graphics.pdf.PdfDocument pdf=new android.graphics.pdf.PdfDocument();
+                try{
                     var page=pdf.startPage(new android.graphics.pdf.PdfDocument.PageInfo.Builder(595,842,1).create());
                     Canvas canvas=page.getCanvas();Paint ink=new Paint(Paint.ANTI_ALIAS_FLAG);
                     float l=150,r=l+100*72/25.4f;
@@ -520,7 +541,7 @@ final class DocumentServices {
                     ink.setTextSize(14);canvas.drawText("100 mm    /    100%",l,170,ink);
                     pdf.finishPage(page);
                     try(var stream=Files.newOutputStream(f.toPath())){pdf.writeTo(stream);}
-                }
+                }finally{pdf.close();}
                 return Map.of("format","A4","landscape",false,"count",1,"title","100 mm","path",f.getPath());
             }
             case "plan":case "pdf":return pdf(c);

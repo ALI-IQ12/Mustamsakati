@@ -41,6 +41,8 @@ Widget paperControls() {
           'Print at actual size (100%) to preserve dimensions.',
         ),
       ),
+      if (app.queue.isNotEmpty)
+        MiniSheet(jsonEncode([opt, app.options['calibration']])),
       for (final (k, n, max, steps) in [
         ('gap', tr('المسافة بين البطاقات', 'Card spacing'), 15.0, 30),
         ('radius', tr('استدارة الزوايا', 'Corner radius'), 9.0, 90),
@@ -585,7 +587,9 @@ class _ArchiveState extends State<Archive> {
                         folder(d) == kind.substring(7) ||
                     app.ids(kind).contains(d.id)) &&
                 (trash || !app.ids('trash').contains(d.id)) &&
-                matches(d.name),
+                (matches(d.name) ||
+                    matches(folder(d)) ||
+                    matches(localTitle(d.category))),
           )
           .toList();
       return Scaffold(
@@ -636,7 +640,7 @@ class _ArchiveState extends State<Archive> {
             TextField(
               decoration: InputDecoration(
                 prefixIcon: const Icon(Icons.search),
-                hintText: tr('بحث بالاسم', 'Search by name'),
+                hintText: tr('بحث بالاسم أو المجلد', 'Search names or folders'),
                 fillColor: app.surface,
               ),
               onChanged: (v) => setState(() => search = v),
@@ -670,7 +674,7 @@ class _ArchiveState extends State<Archive> {
             else if (!trash && app.options['grid'] == true)
               GridView.count(
                 crossAxisCount: 2,
-                childAspectRatio: 1.04,
+                childAspectRatio: .78,
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
                 crossAxisSpacing: 9,
@@ -687,7 +691,31 @@ class _ArchiveState extends State<Archive> {
                             ),
                             gap(7),
                             fitLabel(d.name),
-                            hint('${d.pages.length} · ${folder(d)}'),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: hint(
+                                '${localTitle(d.category)} · ${app.ids('demo').contains(d.id) ? tr("نموذج", "Demo") : folder(d)}',
+                              ),
+                            ),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceAround,
+                              children: [
+                                IconButton(
+                                  tooltip: tr('المفضلة', 'Favorites'),
+                                  onPressed: () => app.toggle('fav', d.id),
+                                  icon: Icon(
+                                    app.ids('fav').contains(d.id)
+                                        ? Icons.star
+                                        : Icons.star_border,
+                                    color: app.color,
+                                  ),
+                                ),
+                                IconButton(
+                                  onPressed: () => docMenu(d),
+                                  icon: const Icon(Icons.more_horiz),
+                                ),
+                              ],
+                            ),
                           ],
                         ),
                         pad: 9,

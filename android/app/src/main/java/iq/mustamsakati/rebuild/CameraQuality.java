@@ -37,7 +37,24 @@ final class CameraQuality {
         return new Frame(light, outWidth, outHeight);
     }
 
+    static DocumentDetector.Result boundary(Frame frame, double aspect) {
+        int[] pixels=frame.light();
+        int[] argb=new int[pixels.length];
+        for(int i=0;i<pixels.length;i++)argb[i]=0xff000000 | pixels[i]*0x010101;
+        return DocumentDetector.detect(argb,frame.width(),frame.height(),aspect,aspect>0);
+    }
+    static boolean stable(Geometry.Quad last,DocumentDetector.Result next) {
+        if(last==null || !next.detected() || next.weakEdge()>=0 || next.confidence()<.60)return false;
+        var a=last.points();var b=next.quad().points();
+        if(Geometry.area(b)<.075)return false;
+        for(int i=0;i<4;i++)if(Math.hypot(a[i].x()-b[i].x(),a[i].y()-b[i].y())>.016)return false;
+        return true;
+    }
     static Advice inspect(Frame frame, Frame past, float aspect) {
+        return inspect(frame,past,aspect,boundary(frame,0));
+    }
+
+    static Advice inspect(Frame frame,Frame past,float aspect,DocumentDetector.Result detected) {
         int[] pixels = frame.light();
         int width = frame.width(), height = frame.height();
         if (width < 20 || height < 20) return Advice.READY;
@@ -68,9 +85,6 @@ final class CameraQuality {
         int highlights = light > 242 ? bright : videoWhite;
         if (highlights > .035 * count && highlights < .42 * count && total / (double) count < 219) return Advice.GLARE;
 
-        int[] argb = new int[pixels.length];
-        for (int i = 0; i < pixels.length; i++) argb[i] = 0xff000000 | pixels[i] * 0x010101;
-        DocumentDetector.Result detected = DocumentDetector.detect(argb, width, height);
         if (detected.detected()) {
             for (Geometry.Point corner : detected.quad().points()) {
                 double x = corner.x() * (width - 1), y = corner.y() * (height - 1);

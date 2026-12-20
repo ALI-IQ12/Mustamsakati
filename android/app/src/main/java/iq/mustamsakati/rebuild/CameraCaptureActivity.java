@@ -71,6 +71,7 @@ public final class CameraCaptureActivity extends Activity implements TextureView
     private AppTypography.Family fontFamily;
     private String readyLabel;
     private CameraQuality.Frame pastFrame;
+    private Geometry.Quad lastBoundary;
     private CameraQuality.Advice lastAdvice = CameraQuality.Advice.READY;
     private long nextSample;
     private long previewStarted;
@@ -123,6 +124,7 @@ public final class CameraCaptureActivity extends Activity implements TextureView
         cameraThread = new HandlerThread("mustamsakati-camera");
         cameraThread.start();
         cameraHandler = new Handler(cameraThread.getLooper());
+        cameraHandler.post(()->LocalVision.start(getApplicationContext()));
         requestedPermission = state != null && state.getBoolean("requested");
         steady=getIntent().getBooleanExtra("steady",false);
         burst=getIntent().getBooleanExtra("burst",false);
@@ -432,11 +434,23 @@ public final class CameraCaptureActivity extends Activity implements TextureView
             try {
                 long now = SystemClock.elapsedRealtime();
                 if (!resumed || takingPhoto || now < nextSample || bytes.length < size.width * size.height) return;
-                nextSample = now + 550;
+                nextSample = now + 320;
                 CameraQuality.Frame frame = CameraQuality.sample(bytes, size.width, size.height, orientation);
-                CameraQuality.Advice advice = CameraQuality.inspect(frame, pastFrame, guide.aspect);
-                pastFrame = frame;
-                if (steady && pastFrame!=null && advice==CameraQuality.Advice.READY) {
+                var boundary=CameraQuality.boundary(frame,guide.aspect);
+                var assessment=CameraQuality.inspect(frame,pastFrame,guide.aspect,boundary);
+                boolean complete=boundary.detected() && boundary.weakEdge()<0 && boundary.confidence()>=.60;
+                CameraQuality.Advice advice = !complete && assessment==CameraQuality.Advice.READY ?
+                    CameraQuality.Advice.FRAME : assessment;
+                boolean stable=CameraQuality.stable(lastBoundary,boundary);
+                pastFrame=frame;
+                lastBoundary=complete?boundary.quad():null;
+                runOnUiThread(()->{
+                    guide.edge=boundary.detected()?boundary.quad():null;
+                    guide.signal=advice==CameraQuality.Advice.READY?0xff47e4ad:
+                        advice==CameraQuality.Advice.FRAME?0xffff6269:0xffffb041;
+                    guide.invalidate();
+                });
+                if (steady && stable && advice==CameraQuality.Advice.READY) {
                     if(++stableFrames>=3) {
                         stableFrames=0;
                         runOnUiThread(()->{if(resumed && !systemOpen && steady && shutter.isEnabled() && hasWindowFocus())takePicture();});
@@ -452,7 +466,7 @@ public final class CameraCaptureActivity extends Activity implements TextureView
 
     private void showAdvice(CameraQuality.Advice advice) {
         if (!resumed || isFinishing() || !shutter.isEnabled()) return;
-        String message = UiLanguage.text(this, advice.label == null ? readyLabel : advice.label);
+        String message=advice.label==null?language("جاهز للالتقاط","Ready to capture"):UiLanguage.text(this,advice.label);
         if (message.contentEquals(status.getText())) return;
         status.setText(message);
         status.setTextColor(advice == CameraQuality.Advice.READY ? WHITE : 0xFFFFC788);
@@ -641,7 +655,7 @@ public final class CameraCaptureActivity extends Activity implements TextureView
         takingPhoto = false;
         torchSupported = false;
         torchOn = false;
-        pastFrame = null;stableFrames=0;bestShot=null;
+        lastBoundary=null;pastFrame = null;stableFrames=0;bestShot=null;
         lastAdvice = CameraQuality.Advice.READY;
         nextSample = 0;
         if (current != null) {
@@ -653,6 +667,8 @@ public final class CameraCaptureActivity extends Activity implements TextureView
 
     private final class Guide extends View {
         final RectF area = new RectF();
+        private Geometry.Quad edge;
+        private int signal;
         private final RectF frame = new RectF();
         private final Path dim = new Path();
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -694,6 +710,19 @@ public final class CameraCaptureActivity extends Activity implements TextureView
             paint.setStrokeWidth(dp(2.5f));
             paint.setColor(accent);
             canvas.drawRoundRect(frame, radius, radius, paint);
+            if(edge!=null){
+                Path border=new Path();
+                boolean first=true;
+                for(var p:edge.points()){
+                    float x=(float)(area.left+p.x()*area.width());
+                    float y=(float)(area.top+p.y()*area.height());
+                    if(first){border.moveTo(x,y);first=false;}else border.lineTo(x,y);
+                }
+                border.close();paint.setStrokeJoin(Paint.Join.ROUND);
+                paint.setColor(signal);canvas.drawPath(border,paint);
+                paint.setStyle(Paint.Style.FILL);paint.setAlpha(31);canvas.drawPath(border,paint);
+                paint.setStyle(Paint.Style.STROKE);paint.setColor(accent);
+            }
             if (SystemClock.elapsedRealtime() < markerUntil) canvas.drawCircle(focusX, focusY, dp(18), paint);
         }
     }
