@@ -99,6 +99,21 @@ public final class ScanSmoke extends Instrumentation {
         check(saved.get("quad").equals(args.get("quad")), "missing saved crop");
         args.put("source", saved.get("source"));
         call("save", args);
+        check(((List<?>)call("inspectDoc",Map.of("id",doc.get("id")))).size()==1,"missing quality metrics");
+        var options=new HashMap<String,Object>();
+        options.put("ids",List.of(doc.get("id"),doc.get("id")));
+        options.put("format","A4");options.put("layout","MIXED");options.put("title","Test");
+        options.put("gap",6.0);options.put("radius",3.18);options.put("compact",true);options.put("guides",true);
+        options.put("positions",Map.of("0.0",List.of(105.0,28.0),"0.1",List.of(12.0,28.0)));
+        Map<?,?> plan=(Map<?,?>)call("plan",options);
+        var sheet=(Map<?,?>)((List<?>)plan.get("sheets")).get(0);
+        var boxes=(List<?>)sheet.get("boxes");
+        var first=(Map<?,?>)boxes.get(0);var second=(Map<?,?>)boxes.get(1);
+        check(boxes.size()==2&&first.get("y").equals(second.get("y"))&&first.get("y").equals(28.0)
+           &&first.get("w").equals(85.6)&&first.get("h").equals(53.98),"actual-size layout");
+        Map<?,?> pdf=(Map<?,?>)call("pdf",options);
+        check(pdf.get("count").equals(1),"unexpected PDF pages");
+        call("discard",Map.of("path",pdf.get("path")));
         call("delete", Map.of("id", doc.get("id")));
     }
 

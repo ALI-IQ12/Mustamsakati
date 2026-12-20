@@ -142,6 +142,11 @@ Future<void> paperSettings({bool fromPreview = false}) async {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         paperControls(),
+        tile(
+          Icons.straighten,
+          tr("معايرة الطابعة", "Print calibration"),
+          calibrate,
+        ),
         gap(8),
         for (final (value, label, desc) in [
           (
@@ -274,11 +279,7 @@ Future<Data?> generate({
   if (list.isEmpty) return null;
   return work(
     () => invoke('pdf', {
-      'ids': [
-        for (final d in list)
-          for (int i = 0; i < copies(d); i++) d.id,
-      ],
-      ...printOptions,
+      ...layoutRequest(),
       'title': title ?? list.first.name,
       'archive': archive,
       'password': password,
@@ -288,17 +289,11 @@ Future<Data?> generate({
 
 Future<void> output(String type) async {
   if (app.queue.isEmpty) return;
-  if (type == 'print' && app.queue.any((d) => d.card && d.pages.length == 1)) {
-    if (!await confirm(
-      tr('بطاقة بلا وجه خلفي', 'Missing reverse side'),
-      tr(
-        'إحدى البطاقات المحدّدة لها وجه واحد فقط. هل تريد طباعة الصور المتاحة؟',
-        'Some cards only have a front. Print available images?',
-      ),
-      tr('طباعة', 'Print'),
-    ))
-      return;
+  if (type == 'preview') {
+    await page(const Desk());
+    return;
   }
+  if (!await preflight(type == 'save')) return;
   if (type == 'save') {
     final mode = await sheet<String>(
       () => tr('حفظ PDF', 'Save PDF'),

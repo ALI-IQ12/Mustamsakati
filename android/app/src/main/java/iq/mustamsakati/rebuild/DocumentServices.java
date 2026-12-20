@@ -343,6 +343,9 @@ final class DocumentServices {
         char[] key=password(call);
         List<File> temps=new ArrayList<>();
         try {
+            boolean planning=call.method.equals("plan");
+            Number factor=call.argument("calibration");
+            double scale=factor==null?1:Math.min(1.07,Math.max(.94,factor.doubleValue()));
             var layout=PdfExport.Layout.valueOf(call.argument("layout"));
             String format=call.argument("format");
             var paper=new PdfExport.Paper("Letter".equals(format)?215.9:210,
@@ -352,10 +355,45 @@ final class DocumentServices {
             List<PdfExport.DocumentImages> items=new ArrayList<>();
             for(Document d:documents) {
                 List<PdfExport.Image> images=new ArrayList<>();
-                for(File page:d.pages())images.add(watermark(page,call.argument("water"),temps));
-                items.add(new PdfExport.DocumentImages(DocumentType.forLabel(d.category()),d.cardSize(),images));
+                for(File page:d.pages())images.add(planning?PdfExport.readImage(page):watermark(page,call.argument("water"),temps));
+                CardSize dim=d.cardSize();
+                if(scale!=1&&CardSize.valid(dim.width()*scale,dim.height()*scale))
+                    dim=new CardSize(dim.width()*scale,dim.height()*scale);
+                items.add(new PdfExport.DocumentImages(DocumentType.forLabel(d.category()),dim,images));
             }
-            var sheets=PdfExport.layoutDocuments(items,layout,paper);
+            List<PdfExport.Sheet> sheets=new ArrayList<>();
+            List<Object> plans=new ArrayList<>();
+            Map<String,List<Number>> coords=call.argument("positions");
+            for(var sheet:PdfExport.layoutDocuments(items,layout,paper)){
+                List<PdfExport.Placement> places=new ArrayList<>();
+                List<Object> boxes=new ArrayList<>();
+                double free=sheet.height();
+                for(var box:sheet.placements())free=Math.min(free,box.y());
+                double shift=Math.max(0,Math.min(8,(free-12)/2));
+                for(var box:sheet.placements()){
+                    String k=sheets.size()+"."+places.size();
+                    double x=box.x(),y=sheet.height()-box.y()-box.height();
+                    boolean card=box.width()<=132.01 && box.height()<=180.01 && y>=11.99 &&
+                        (box.cornerRadius()>0 || Math.abs(y-12)<.0001 || sheet.placements().size()>1);
+                    if(card){
+                        y+=shift;
+                        if(coords!=null&&coords.containsKey(k)){
+                            List<Number> xy=coords.get(k);
+                            double left=xy.get(0).doubleValue(),top=xy.get(1).doubleValue();
+                            if(left>=0 && top>=0 && left+box.width()<=sheet.width()+1e-6 && top+box.height()<=sheet.height()+1e-6){
+                                x=left;y=top;
+                            }
+                        }
+                    }
+                    places.add(new PdfExport.Placement(box.image(),x,sheet.height()-y-box.height(),
+                        box.width(),box.height(),box.rotated(),box.cornerRadius()));
+                    if(planning)boxes.add(Map.of("path",box.image().file().getPath(),"key",k,"x",x,"y",y,"w",box.width(),"h",box.height(),
+                        "turn",box.rotated(),"radius",box.cornerRadius(),"card",card));
+                }
+                sheets.add(new PdfExport.Sheet(sheet.width(),sheet.height(),places));
+                if(planning)plans.add(Map.of("width",sheet.width(),"height",sheet.height(),"boxes",boxes));
+            }
+            if(planning)return Map.of("sheets",plans);
             var first=sheets.get(0);
             var info=new PdfExport.PageInfo(sheets.size(),first.width()>first.height());
             try(OutputStream output=new BufferedOutputStream(Files.newOutputStream(out.toPath()))){
@@ -471,7 +509,21 @@ final class DocumentServices {
             case "analyze":return analyze(c);
             case "save":return save(c);
             case "process":return process(c);
-            case "pdf":return pdf(c);
+            case "calibration":{
+                File f=new File(TransferProvider.folder(ctx,"exports"),UUID.randomUUID()+".pdf");
+                try(android.graphics.pdf.PdfDocument pdf=new android.graphics.pdf.PdfDocument()){
+                    var page=pdf.startPage(new android.graphics.pdf.PdfDocument.PageInfo.Builder(595,842,1).create());
+                    Canvas canvas=page.getCanvas();Paint ink=new Paint(Paint.ANTI_ALIAS_FLAG);
+                    float l=150,r=l+100*72/25.4f;
+                    canvas.drawLine(l,210,r,210,ink);
+                    for(int i=0;i<=100;i++){float x=l+i*72/25.4f;canvas.drawLine(x,210,x,i%10==0?188:204,ink);}
+                    ink.setTextSize(14);canvas.drawText("100 mm    /    100%",l,170,ink);
+                    pdf.finishPage(page);
+                    try(var stream=Files.newOutputStream(f.toPath())){pdf.writeTo(stream);}
+                }
+                return Map.of("format","A4","landscape",false,"count",1,"title","100 mm","path",f.getPath());
+            }
+            case "plan":case "pdf":return pdf(c);
             case "renderPdf":return renderPdf(c);
             case "discard": {
                 try {

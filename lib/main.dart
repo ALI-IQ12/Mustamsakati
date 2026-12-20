@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -559,48 +560,56 @@ Future<T?> sheet<T>(
   isScrollControlled: true,
   useSafeArea: true,
   backgroundColor: Colors.transparent,
-  builder: (ctx) => ListenableBuilder(
-    listenable: app,
-    builder: (ctx, _) => Container(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(ctx).height * .93,
-      ),
-      decoration: BoxDecoration(
-        color: app.surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-      child: SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(18, 10, 18, 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Center(
-                child: Container(
-                  width: 42,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: app.line,
-                    borderRadius: BorderRadius.circular(8),
+  barrierColor: app.dark ? Colors.black54 : const Color(0x77111d36),
+  builder: (ctx) => BackdropFilter(
+    filter: ImageFilter.blur(sigmaX: 3.3, sigmaY: 3.3),
+    child: ListenableBuilder(
+      listenable: app,
+      builder: (ctx, _) => Container(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(ctx).height * .93,
+        ),
+        decoration: BoxDecoration(
+          color: app.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(18, 10, 18, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Center(
+                  child: Container(
+                    width: 42,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: app.line,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
                   ),
                 ),
-              ),
-              gap(6),
-              Row(
-                children: [
-                  Expanded(child: heading(title(), size: 20)),
-                  IconButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    icon: const Icon(Icons.close_rounded),
-                  ),
-                ],
-              ),
-              gap(8),
-              body(ctx),
-            ],
+                gap(6),
+                Row(
+                  children: [
+                    Expanded(child: heading(title(), size: 20)),
+                    IconButton(
+                      style: IconButton.styleFrom(
+                        backgroundColor: app.fill,
+                        minimumSize: const Size(46, 46),
+                      ),
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                    ),
+                  ],
+                ),
+                gap(8),
+                body(ctx),
+              ],
+            ),
           ),
         ),
       ),

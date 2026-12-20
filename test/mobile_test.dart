@@ -113,7 +113,7 @@ void main() {
       await tester.tap(find.text('المعرض'));
       await tester.pumpAndSettle();
       expect(find.text('البطاقة الوطنية'), findsOneWidget);
-      expect(find.text('عقد أو مستند رسمي'), findsOneWidget);
+      expect(find.text('مستند رسمي'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

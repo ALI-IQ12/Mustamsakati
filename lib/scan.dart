@@ -2,86 +2,123 @@ part of 'main.dart';
 
 Future<void> beginScan(String source) async {
   final category = await sheet<String>(
-    () => tr('نوع المستمسك', 'Document type'),
-    (ctx) => LayoutBuilder(
-      builder: (c, box) {
-        final cols = box.maxWidth < 305 || app.scale > 115 ? 2 : 3;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (source != 'multi') ...[
-              action(
-                Icons.auto_awesome_outlined,
-                tr('اقتراح النوع تلقائيًا', 'Suggest type'),
-                () => Navigator.pop(ctx, 'auto'),
-                main: true,
+    () => source == 'camera'
+        ? tr('تصوير مستمسك', 'Scan document')
+        : source == 'gallery'
+        ? tr('اختيار من المعرض', 'From gallery')
+        : tr('نوع المستمسك', 'Document type'),
+    (ctx) {
+      const icons = [
+        'id-card',
+        'house',
+        'book-open',
+        'grid-2x2',
+        'contact',
+        'credit-card',
+        'car',
+        'scan-face',
+        'file-text',
+      ];
+      final colors = [
+        app.color,
+        app.dark ? const Color(0xffffbf79) : const Color(0xff934906),
+        app.dark ? const Color(0xffc5caff) : const Color(0xff9da7f7),
+      ];
+      Widget pick(String key, String text, String icon, bool main) =>
+          FilledButton(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(0, 52),
+              backgroundColor: main ? app.tint : app.fill,
+              side: main ? null : BorderSide(color: app.line),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
               ),
-              gap(),
-            ],
-            GridView.count(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              crossAxisCount: cols,
-              crossAxisSpacing: 9,
-              mainAxisSpacing: 9,
-              childAspectRatio: cols == 2 ? 1.24 : .93,
-              children: [
-                for (int i = 0; i < types.length; i++)
-                  Material(
-                    color: app.bg,
-                    borderRadius: BorderRadius.circular(17),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      onTap: () => Navigator.pop(ctx, types[i]),
-                      child: Padding(
-                        padding: const EdgeInsets.all(6),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                typeIcons[i],
-                                color: Color(
-                                  (app.dark ? darkColors : lightColors)[i % 8],
-                                ),
-                                size: 34,
-                              ),
-                              gap(10),
-                              SizedBox(
-                                width: 105,
-                                child: Text(
-                                  localTitle(types[i]),
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            ],
+            ),
+            onPressed: () => Navigator.pop(ctx, key),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                children: [
+                  glyph(icon, size: 21, color: main ? app.color : app.ink),
+                  gap(8),
+                  fitLabel(text, size: 15, color: main ? app.color : app.ink),
+                ],
+              ),
+            ),
+          );
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (source != 'multi') ...[
+            gap(12),
+            pick(
+              'auto',
+              tr('اقتراح النوع تلقائيًا', 'Suggest type'),
+              'sparkles',
+              true,
+            ),
+            gap(14),
+            Text(
+              tr('أو حدّد نوع المستمسك', 'Or select document type'),
+              style: TextStyle(color: app.sub, fontSize: 14),
+            ),
+            gap(13),
+          ],
+          GridView.count(
+            shrinkWrap: true,
+            padding: EdgeInsets.zero,
+            physics: const NeverScrollableScrollPhysics(),
+            crossAxisCount: 3,
+            crossAxisSpacing: 9,
+            mainAxisSpacing: 9,
+            children: [
+              for (int i = 0; i < 9; i++)
+                Material(
+                  color: app.fill,
+                  shape: RoundedRectangleBorder(
+                    side: BorderSide(color: app.line),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => Navigator.pop(ctx, types[i]),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 6,
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          glyph(icons[i], color: colors[i % 3], size: 25),
+                          gap(9),
+                          Flexible(
+                            child: fitLabel(
+                              i == 8
+                                  ? tr('مستند رسمي', 'Official document')
+                                  : localTitle(types[i]),
+                              size: 13,
+                            ),
                           ),
-                        ),
+                        ],
                       ),
                     ),
                   ),
-              ],
-            ),
-            if (source != 'multi') ...[
-              gap(),
-              action(
-                Icons.layers_outlined,
-                tr(
-                  'استخراج بطاقات من صورة واحدة',
-                  'Extract cards from one photo',
                 ),
-                () => Navigator.pop(ctx, 'split'),
-              ),
             ],
+          ),
+          if (source != 'multi') ...[
+            gap(10),
+            pick(
+              'split',
+              tr('استخراج عدة بطاقات من صورة', 'Extract multiple cards'),
+              'layers',
+              false,
+            ),
           ],
-        );
-      },
-    ),
+        ],
+      );
+    },
   );
   if (category == null) return;
   if (category == 'split') {
