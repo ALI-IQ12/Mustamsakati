@@ -1,0 +1,3 @@
+GitHub connector write permission test.
+Date: 2026-12-20.
+This file is on a separate test branch only. No application source code was changed.
