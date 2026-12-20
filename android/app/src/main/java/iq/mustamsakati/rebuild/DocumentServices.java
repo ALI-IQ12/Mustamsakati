@@ -127,6 +127,7 @@ final class DocumentServices {
             recipe=editable.recipe();
         } else file=source(call);
         boolean card=call.argument("card");
+        LocalVision.start(ctx);
         Bitmap preview=ImagePipeline.decode(file,ImagePipeline.PREVIEW_EDGE);
         try {
             Map<String,Object> result=new HashMap<>();
@@ -140,6 +141,9 @@ final class DocumentServices {
             try {
                 var scan=ImagePipeline.proposals(preview,card?85.6/53.98:0,guided,Boolean.TRUE.equals(call.argument("split")));
                 var detect=scan.result();
+                result.put("weakEdge",detect.weakEdge());
+                result.put("confidence",detect.confidence());
+                result.put("engine",LocalVision.stats());
                 List<Object> proposals=new ArrayList<>(),cards=new ArrayList<>();
                 for(Quad q:scan.proposals())proposals.add(points(q));
                 for(Quad q:scan.cards())cards.add(points(q));
@@ -397,6 +401,7 @@ final class DocumentServices {
     Object call(MethodCall c) throws Exception {
         String id=c.argument("id"), path=c.argument("path"), title=c.argument("title");
         switch(c.method) {
+            case "engine": LocalVision.start(ctx);return LocalVision.stats();
             case "documents": {
                 List<Object> docs=new ArrayList<>(),archive=new ArrayList<>();
                 for(Document d:store.documents())docs.add(doc(d));

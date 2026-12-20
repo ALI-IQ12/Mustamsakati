@@ -10,6 +10,7 @@ on:
       - 'test/**'
       - 'pubspec.*'
       - 'scripts/**'
+      - 'tool/export_boundary.py'
       - 'releases/android-release.crt'
       - 'tests/**'
       - '.github/workflows/mustamsakati-android.yml'
@@ -50,6 +51,11 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y poppler-utils ripgrep
           fi
+      - name: Export the offline LiteRT model from the scanner weights
+        run: |
+          python3 -m venv "$RUNNER_TEMP/model-env"
+          "$RUNNER_TEMP/model-env/bin/pip" install --disable-pip-version-check tflite==2.18.0 numpy==2.2.6 flatbuffers==25.2.10
+          "$RUNNER_TEMP/model-env/bin/python" tool/export_boundary.py
       - name: Check crop, backup and PDF regressions
         run: ./scripts/check-scanner.sh
       - name: Analyze, test, build and verify the Flutter APK

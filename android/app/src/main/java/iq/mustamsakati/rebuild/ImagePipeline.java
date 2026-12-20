@@ -22,7 +22,7 @@ import iq.mustamsakati.rebuild.ScanProcessing.Settings;
 
 final class ImagePipeline {
     static final int PREVIEW_EDGE = 1440;
-    private static final int ANALYSIS_EDGE = 440;
+    private static final int ANALYSIS_EDGE = 700;
     private static final int OUTPUT_EDGE = 3200;
     private static final long MAX_SOURCE_PIXELS = 180_000_000L;
 
@@ -119,8 +119,8 @@ final class ImagePipeline {
         Bitmap small = Bitmap.createScaledBitmap(preview, width, height, true);
         int[] pixels = new int[width * height];
         small.getPixels(pixels, 0, width, 0, 0, width, height);
-        if (small != preview) small.recycle();
-        return DocumentDetector.scanPhoto(pixels, width, height, aspect, guided,batch);
+        try {return DocumentDetector.scanPhoto(pixels,width,height,aspect,guided,batch,LocalVision.outlines(small));}
+        finally {if(small!=preview)small.recycle();}
     }
 
     record CaptureReview(CaptureLook.Balance balance, boolean softDetails) {

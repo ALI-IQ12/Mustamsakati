@@ -49,7 +49,11 @@ final class BoundaryRanker {
         {3.0060263},
     };
 
-    static double probability(double[] values) {
+    static volatile java.util.function.ToDoubleFunction<double[]> inference=BoundaryRanker::reference;
+
+    static double probability(double[] values) { return inference.applyAsDouble(values); }
+
+    static double reference(double[] values) {
         for(int layer=0;layer<WEIGHTS.length;layer++){
             double[] next=BIASES[layer].clone();
             for(int i=0;i<values.length;i++){

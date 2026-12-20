@@ -36,11 +36,16 @@ final class DocumentDetector {
     record Scan(Result result, List<Quad> proposals, List<Quad> cards) {}
 
     static Scan scanPhoto(int[] pixels, int w, int h, double aspect, boolean guided, boolean batch) {
+        return scanPhoto(pixels,w,h,aspect,guided,batch,List.of());
+    }
+
+    static Scan scanPhoto(int[] pixels,int w,int h,double aspect,boolean guided,boolean batch,List<Point[]> extra) {
         if (w < 20 || h < 20 || pixels.length != w*h)
             return new Scan(new Result(Quad.full(),0), List.of(), List.of());
         DocumentDetector detector = new DocumentDetector(pixels,w,h,aspect,guided);
         detector.batch = batch;
         Result main = detector.detect();
+        for(Point[] points:extra)detector.consider(order(Arrays.asList(points)),false);
         List<Quad> proposals = new ArrayList<>(), cards = new ArrayList<>();
         detector.candidates.sort(Comparator.comparingDouble(Candidate::rank).reversed());
         // Merge near-identical threshold hits before measuring each perimeter.
@@ -75,7 +80,9 @@ final class DocumentDetector {
         if(!batch && !ranked.isEmpty()){
             Candidate winner=ranked.get(0);
             if(winner.score>=MIN_CONFIDENCE && winner.weakestSupport>=.40 &&
-                    (!main.detected() || Geometry.area(winner.corners)>Geometry.area(main.quad.points())*w*h*1.25)){
+                    (!main.detected() || Geometry.area(winner.corners)>Geometry.area(main.quad.points())*w*h*1.25 ||
+                     (!extra.isEmpty() && winner.weakestSupport>.65 && winner.score>.68 &&
+                      Geometry.area(winner.corners)>.94*Geometry.area(main.quad.points())*w*h))){
                 Quad enclosing=detector.normalizedQuad(detector.refine(winner.corners));
                 if(enclosing.valid())main=new Result(enclosing,winner.score,winner.weakestSupport<.56?winner.weakEdge:-1);
             }

@@ -148,6 +148,10 @@ public final class ScanSmoke extends Instrumentation {
                 scan(imported, false);
             } finally { resolver.delete(uri, null, null); }
 
+            Map<?,?> stats=(Map<?,?>)call("engine",Map.of());
+            check(Boolean.TRUE.equals(stats.get("lite")) && Boolean.TRUE.equals(stats.get("cv"))
+                && ((Number)stats.get("runs")).longValue()>0 && ((Number)stats.get("passes")).longValue()>0,"Vision engine failed "+stats);
+            result.putString("vision",stats.toString());
             File outside = new File(real, "outside.jpg");
             photo(new FileOutputStream(outside), Bitmap.CompressFormat.JPEG);
             File escaped = new File(alias, "capture/link.jpg");

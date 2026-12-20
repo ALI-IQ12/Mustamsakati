@@ -33,3 +33,8 @@ android {
     }
 }
 flutter { source '../..' }
+
+dependencies {
+    implementation 'com.google.ai.edge.litert:litert:1.4.0'
+    implementation 'org.opencv:opencv:4.12.0'
+}
