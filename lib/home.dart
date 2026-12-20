@@ -1,5 +1,49 @@
 part of 'main.dart';
 
+Widget glyph(String id, {Color? color, double size = 21}) => Image.asset(
+  'assets/studio/$id.png',
+  width: size,
+  height: size,
+  color: color ?? app.ink,
+  excludeFromSemantics: true,
+  filterQuality: FilterQuality.high,
+);
+void tapFeedback() {
+  if (app.options['buzz'] == true) HapticFeedback.selectionClick();
+}
+
+Widget fitLabel(
+  String text, {
+  double size = 14,
+  Color? color,
+  bool bold = true,
+}) => FittedBox(
+  fit: BoxFit.scaleDown,
+  child: Text(
+    text,
+    maxLines: 1,
+    style: TextStyle(
+      color: color,
+      fontSize: size,
+      fontWeight: bold ? FontWeight.w700 : FontWeight.normal,
+    ),
+  ),
+);
+BoxDecoration studioPanel({bool marked = false}) => BoxDecoration(
+  color: app.surface,
+  borderRadius: BorderRadius.circular(app.radius),
+  border: Border.all(color: app.line),
+  boxShadow: app.dark
+      ? null
+      : const [
+          BoxShadow(
+            blurRadius: 10,
+            offset: Offset(0, 3),
+            color: Color(0x10152e44),
+          ),
+        ],
+);
+
 class Home extends StatelessWidget {
   const Home({super.key});
   @override
@@ -12,542 +56,602 @@ class Home extends StatelessWidget {
             child: app.failed
                 ? FilledButton(
                     onPressed: app.init,
-                    child: Text(tr('إعادة المحاولة', 'Try again')),
+                    child: Text(tr('إعادة المحاولة', 'Retry')),
                   )
                 : const CircularProgressIndicator(),
           ),
         );
-      final docs = app.active;
-      final all = docs.isNotEmpty && app.queue.length == docs.length;
+      final docs = app.active,
+          all = docs.isNotEmpty && app.queue.length == docs.length;
+      final narrow = MediaQuery.sizeOf(context).width < 350;
       return PopScope(
         canPop: !app.busy,
         child: Scaffold(
           drawer: appDrawer(),
           appBar: AppBar(
+            toolbarHeight: narrow ? 62 : 72,
+            leadingWidth: 49,
             leading: Builder(
               builder: (c) => IconButton(
                 tooltip: tr('القائمة', 'Menu'),
                 onPressed: () => Scaffold.of(c).openDrawer(),
-                icon: const Icon(Icons.menu_rounded),
+                icon: glyph('menu', size: 25),
               ),
             ),
             titleSpacing: 0,
             title: Row(
               children: [
-                logo(app.icon, 32),
-                gap(9),
-                Expanded(
-                  child: Text(
-                    tr('مستمسكاتي', 'Mustamsakati'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                logo(app.icon, narrow ? 26 : 33),
+                gap(8),
+                Flexible(
+                  child: fitLabel(tr('مستمسكاتي', 'Mustamsakati'), size: 22),
                 ),
               ],
             ),
             actions: [
-              IconButton(
-                tooltip: tr('المظهر', 'Theme'),
-                onPressed: () {
-                  app.dark = !app.dark;
-                  app.persist();
-                },
-                icon: Icon(
-                  app.dark
-                      ? Icons.light_mode_outlined
-                      : Icons.dark_mode_outlined,
+              OutlinedButton(
+                onPressed: designPicker,
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: app.surface,
+                  side: BorderSide(color: app.line),
+                  minimumSize: const Size(0, 36),
+                  padding: EdgeInsets.symmetric(horizontal: narrow ? 6 : 11),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (!narrow) ...[
+                      glyph('swatch-book', color: app.color, size: 17),
+                      gap(6),
+                    ],
+                    fitLabel(
+                      tr('التصميم', 'Design'),
+                      size: 13,
+                      color: app.color,
+                    ),
+                  ],
                 ),
               ),
               IconButton(
                 tooltip: tr('الأرشيف', 'Archive'),
                 onPressed: () => libraryView('docs'),
-                icon: const Icon(Icons.inventory_2_outlined),
+                icon: glyph('archive'),
               ),
-              gap(4),
+              gap(5),
             ],
           ),
           body: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+            padding: EdgeInsets.fromLTRB(
+              narrow ? 11 : 16,
+              16,
+              narrow ? 11 : 16,
+              21,
+            ),
             children: [
               const ScanHero(),
-              gap(),
-              Row(
-                children: [
-                  smallTool(
-                    Icons.layers_outlined,
-                    tr('عدة بطاقات', 'Batch'),
-                    batchMenu,
-                  ),
-                  gap(7),
-                  smallTool(
-                    Icons.swap_vert_rounded,
-                    tr('الترتيب', 'Order'),
-                    docs.length < 2 ? null : sortDocs,
-                  ),
-                  gap(7),
-                  smallTool(
-                    Icons.tune,
-                    tr('إعداد الورق', 'Layout'),
-                    paperSettings,
-                  ),
-                ],
-              ),
-              gap(16),
-              Row(
-                children: [
-                  Expanded(child: heading(tr('قائمة الطباعة', 'Print queue'))),
-                  if (docs.isNotEmpty)
+              gap(14),
+              shortcuts(docs.length),
+              if (app.options['draft'] != null) ...[
+                gap(),
+                action(
+                  Icons.history,
+                  tr('استكمال التعديل الأخير', 'Resume draft'),
+                  recoverDraft,
+                ),
+              ],
+              if (docs.isNotEmpty) ...[
+                gap(12),
+                Row(
+                  children: [
+                    Flexible(
+                      child: heading(
+                        tr('قائمة الطباعة', 'Print queue'),
+                        size: 19,
+                      ),
+                    ),
+                    gap(7),
+                    tag('${docs.length}', app.color),
+                    const Spacer(),
                     TextButton(
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(0, 40),
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                      ),
                       onPressed: () {
                         if (all) {
                           app.selected.clear();
                         } else {
                           app.selected.addAll(docs.map((d) => d.id));
                         }
-                        app.refresh();
+                        app.persist();
                       },
-                      child: Text(
+                      child: fitLabel(
                         all
                             ? tr('إلغاء التحديد', 'Deselect all')
                             : tr('تحديد الكل', 'Select all'),
+                        size: 13,
+                        color: app.color,
                       ),
                     ),
-                ],
-              ),
-              gap(8),
-              if (docs.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 51,
-                    horizontal: 15,
-                  ),
-                  child: Column(
-                    children: [
-                      Icon(Icons.crop_free, size: 54, color: app.color),
-                      gap(),
-                      heading(
-                        tr('ابدأ بمستمسكك الأول', 'Start your first scan'),
-                        size: 18,
-                      ),
-                      gap(6),
-                      Text(
-                        tr(
-                          'صوّر البطاقة أو اخترها من المعرض، ثم راجع الحواف واحفظها.',
-                          'Capture or choose a photo, check the edges and save.',
-                        ),
-                        style: TextStyle(color: app.sub, height: 1.6),
-                        textAlign: TextAlign.center,
-                      ),
-                      gap(18),
-                      action(
-                        Icons.image_outlined,
-                        tr('تجربة النماذج', 'Try samples'),
-                        loadSamples,
-                      ),
-                    ],
+                  ],
+                ),
+                gap(6),
+                for (final d in docs) ...[documentPanel(d), gap(13)],
+                CustomPaint(
+                  painter: DashBorder(app.sub.withValues(alpha: .5)),
+                  child: TextButton.icon(
+                    onPressed: () => beginScan('choose'),
+                    icon: const Icon(Icons.add),
+                    label: Text(tr('إضافة مستمسك', 'Add document')),
                   ),
                 ),
-              for (final d in docs) ...[documentPanel(d), gap()],
-              if (docs.any((d) => app.ids('demo').contains(d.id)))
-                TextButton(
-                  onPressed: removeSamples,
-                  child: Text(tr('إزالة النماذج التجريبية', 'Remove samples')),
+                if (docs.any((d) => app.ids('demo').contains(d.id)))
+                  TextButton.icon(
+                    onPressed: removeSamples,
+                    icon: const Icon(Icons.delete_outline, size: 18),
+                    label: Text(
+                      tr('إزالة النماذج التجريبية', 'Remove samples'),
+                    ),
+                  ),
+                TextButton.icon(
+                  onPressed: clearDocs,
+                  icon: Icon(Icons.delete_sweep_outlined, color: app.sub),
+                  label: hint(tr('مسح جميع المستندات', 'Clear all documents')),
                 ),
-              if (docs.isNotEmpty) ...[
-                action(
-                  Icons.add,
-                  tr('إضافة مستمسك', 'Add document'),
-                  () => beginScan('choose'),
+              ] else ...[
+                gap(46),
+                Center(
+                  child: Icon(
+                    Icons.document_scanner_outlined,
+                    size: 55,
+                    color: app.color,
+                  ),
                 ),
                 gap(),
-                TextButton.icon(
-                  onPressed: () async {
-                    if (await confirm(
-                      tr('مسح جميع المستندات؟', 'Clear all documents?'),
-                      tr(
-                        'تُنقل المستمسكات إلى سلة المحذوفات. تبقى ملفات PDF المحفوظة في الأرشيف.',
-                        'Documents move to Trash. Saved PDFs stay in the archive.',
-                      ),
-                      tr('نقل إلى السلة', 'Move to trash'),
-                      danger: true,
-                    )) {
-                      app.selected.clear();
-                      app.set('trash', app.docs.map((d) => d.id).toList());
-                    }
-                  },
-                  icon: const Icon(Icons.delete_sweep_outlined),
-                  label: Text(tr('مسح جميع المستندات', 'Clear all documents')),
+                Center(
+                  child: heading(
+                    tr('ابدأ بمستمسكك الأول', 'Start your first scan'),
+                  ),
+                ),
+                gap(8),
+                Text(
+                  tr(
+                    'صوّر المستمسك أو اختر صورة من المعرض.',
+                    'Capture a document or choose a photo.',
+                  ),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: app.sub),
+                ),
+                gap(16),
+                Center(
+                  child: action(
+                    Icons.image_outlined,
+                    tr('تجربة النماذج', 'Try samples'),
+                    loadSamples,
+                  ),
                 ),
               ],
+              gap(7),
+              TextButton.icon(
+                onPressed: aboutStudio,
+                icon: Icon(Icons.info_outline, size: 16, color: app.sub),
+                label: hint(tr('مستمسكاتي 4.0', 'Mustamsakati 4.0')),
+              ),
             ],
           ),
           bottomNavigationBar: docs.isEmpty
               ? null
-              : bar([
-                  Expanded(
-                    flex: 10,
-                    child: action(
-                      Icons.visibility_outlined,
-                      tr('معاينة', 'Preview'),
-                      app.queue.isEmpty ? null : () => output('preview'),
+              : Container(
+                  decoration: BoxDecoration(
+                    color: app.surface,
+                    border: Border(top: BorderSide(color: app.line)),
+                  ),
+                  child: SafeArea(
+                    top: false,
+                    minimum: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          flex: 11,
+                          child: foot(
+                            'preview',
+                            tr('معاينة', 'Preview'),
+                            'eye',
+                          ),
+                        ),
+                        gap(9),
+                        Expanded(
+                          flex: 13,
+                          child: foot('print', tr('طباعة', 'Print'), 'printer'),
+                        ),
+                        gap(9),
+                        SizedBox(
+                          width: 51,
+                          child: foot('save', '', 'file-down'),
+                        ),
+                      ],
                     ),
                   ),
-                  gap(8),
-                  Expanded(
-                    flex: 11,
-                    child: action(
-                      Icons.print_outlined,
-                      tr('طباعة', 'Print'),
-                      app.queue.isEmpty ? null : () => output('print'),
-                      main: true,
-                    ),
-                  ),
-                  gap(8),
-                  IconButton.filledTonal(
-                    tooltip: tr('حفظ PDF', 'Save PDF'),
-                    style: IconButton.styleFrom(
-                      backgroundColor: app.fill,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      minimumSize: const Size(48, 50),
-                    ),
-                    onPressed: app.queue.isEmpty ? null : () => output('save'),
-                    icon: const Icon(Icons.download_for_offline_outlined),
-                  ),
-                ]),
+                ),
         ),
       );
     },
   );
-}
-
-Widget smallTool(IconData icon, String text, VoidCallback? fn) => Expanded(
-  child: Material(
-    color: app.surface,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(14),
-      side: BorderSide(color: app.line),
-    ),
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      onTap: fn,
-      child: SizedBox(
-        height: 47,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 7),
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Row(
-              children: [
-                Icon(icon, color: fn == null ? app.sub : app.color, size: 18),
-                gap(6),
-                Text(
-                  text,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13,
-                    color: fn == null ? app.sub : null,
-                  ),
-                ),
-              ],
-            ),
-          ),
+  Widget foot(String id, String text, String ico) {
+    final main = id == 'print',
+        fg = main ? (app.dark ? Colors.black : Colors.white) : app.ink;
+    final button = FilledButton(
+      onPressed: app.queue.isEmpty ? null : () => output(id),
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(0, 52),
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        backgroundColor: main ? app.color : app.fill,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(app.design == 2 ? 32 : 15),
+        ),
+        side: main ? null : BorderSide(color: app.line),
+      ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            glyph(ico, color: fg),
+            if (text.isNotEmpty) ...[
+              gap(8),
+              fitLabel(text, color: fg, size: 16),
+            ],
+          ],
         ),
       ),
+    );
+    return text.isEmpty
+        ? Tooltip(message: tr('حفظ PDF', 'Save PDF'), child: button)
+        : button;
+  }
+}
+
+Future<void> clearDocs() async {
+  if (await confirm(
+    tr('مسح جميع المستندات؟', 'Clear all documents?'),
+    tr(
+      'تُنقل المستمسكات إلى سلة المحذوفات. تبقى ملفات PDF المحفوظة في الأرشيف.',
+      'Documents move to Trash. Saved PDFs stay in the archive.',
     ),
+    tr('نقل إلى السلة', 'Move to trash'),
+    danger: true,
+  )) {
+    app.selected.clear();
+    app.set('trash', app.docs.map((d) => d.id).toList());
+  }
+}
+
+Widget tag(String label, Color color, {String? symbol}) => Container(
+  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+  decoration: BoxDecoration(
+    color: Color.alphaBlend(color.withValues(alpha: .08), app.surface),
+    borderRadius: BorderRadius.circular(8),
+  ),
+  child: Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      if (symbol != null) ...[glyph(symbol, color: color, size: 15), gap(3)],
+      fitLabel(label, size: 12, color: color),
+    ],
   ),
 );
+Widget shortcuts(int n) {
+  final pro = app.design == 1, lux = app.design == 2;
+  final tools = <(String, String, VoidCallback)>[
+    ('layers-2', tr('عدة بطاقات', 'Batch'), batchMenu),
+    (
+      'arrow-up-down',
+      tr('الترتيب', 'Order'),
+      n < 2
+          ? () => notify(
+              tr('أضف مستمسكين لترتيبهما', 'Add two documents to sort'),
+            )
+          : sortDocs,
+    ),
+    (
+      'zap',
+      app.quick ? tr('سريع مفعّل', 'Quick on') : tr('مسح سريع', 'Quick scan'),
+      () {
+        tapFeedback();
+        app.set('quick', !app.quick);
+        notify(
+          app.quick
+              ? tr(
+                  'اختر الكاميرا أو المعرض. ستظهر مراجعة سريعة عند وضوح الحواف.',
+                  'Choose a source to start Quick scan.',
+                )
+              : tr('عُدت إلى المراجعة الكاملة', 'Full review on'),
+        );
+      },
+    ),
+    ('sliders-horizontal', tr('إعداد الورق', 'Paper'), paperSettings),
+  ];
+  Widget tool(int i) {
+    final (icon, title, call) = tools[i];
+    final on = app.quick && icon == 'zap';
+    final pic = glyph(icon, size: 22, color: app.color);
+    return InkWell(
+      onTap: call,
+      borderRadius: BorderRadius.circular(13),
+      child: Container(
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: on
+              ? app.tint
+              : pro
+              ? app.surface
+              : null,
+          border: pro ? Border.all(color: app.line) : null,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 3),
+        height: pro
+            ? 43
+            : lux
+            ? 75
+            : 54,
+        child: pro
+            ? Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  pic,
+                  gap(8),
+                  Flexible(child: fitLabel(title, size: 13)),
+                ],
+              )
+            : Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (lux)
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: app.surface,
+                        border: Border.all(color: app.line),
+                      ),
+                      child: pic,
+                    )
+                  else
+                    pic,
+                  gap(6),
+                  SizedBox(
+                    height: 19,
+                    child: fitLabel(
+                      title,
+                      size: 13,
+                      color: on ? app.color : null,
+                    ),
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+
+  if (pro)
+    return Column(
+      children: [
+        for (int i = 0; i < tools.length; i += 2) ...[
+          if (i > 0) gap(7),
+          Row(
+            children: [
+              Expanded(child: tool(i)),
+              if (i + 1 < tools.length) ...[
+                gap(7),
+                Expanded(child: tool(i + 1)),
+              ],
+            ],
+          ),
+        ],
+      ],
+    );
+  return Container(
+    decoration: lux ? null : studioPanel(),
+    padding: EdgeInsets.symmetric(horizontal: 2, vertical: lux ? 0 : 10),
+    child: Row(
+      children: [
+        for (int i = 0; i < tools.length; i++) ...[
+          if (i > 0 && !lux) Container(height: 32, width: 1, color: app.line),
+          Expanded(child: tool(i)),
+        ],
+      ],
+    ),
+  );
+}
 
 class ScanHero extends StatelessWidget {
   const ScanHero({super.key});
   @override
   Widget build(BuildContext context) {
-    final tint = Color(darkColors[app.accent]);
-    final ink = Color.lerp(Color(lightColors[app.accent]), Colors.black, .68)!;
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topRight,
-          end: Alignment.bottomLeft,
-          colors: [Color.lerp(tint, Colors.white, .56)!, tint],
+    final pro = app.design == 1, lux = app.design == 2;
+    final deep = Color(
+      const [
+        0xff102755,
+        0xff421f67,
+        0xff005049,
+        0xff892d40,
+        0xff201928,
+        0xff812a52,
+        0xff0a4e61,
+        0xff2c3948,
+      ][app.accent],
+    );
+    final mid = Color.lerp(deep, Color(darkColors[app.accent]), .39)!;
+    final colors = lux
+        ? const [Color(0xff946c3a), Color(0xff4d3c56), Color(0xff211a2d)]
+        : pro
+        ? const [Color(0xff13234a), Color(0xff254d9c)]
+        : app.accent == 2
+        ? const [Color(0xff12aa94), Color(0xff007968), Color(0xff005049)]
+        : [mid, deep];
+    Widget source(bool camera) => FilledButton(
+      style: FilledButton.styleFrom(
+        backgroundColor: camera
+            ? (lux ? const Color(0xffffdc9f) : Colors.white)
+            : Colors.white.withValues(alpha: .11),
+        side: camera ? null : const BorderSide(color: Colors.white38),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(pro ? 8 : 13),
         ),
-        borderRadius: BorderRadius.circular(24),
+        minimumSize: const Size(0, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 8),
       ),
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 20, 8, 20),
-      child: Row(
-        children: [
-          Expanded(
-            flex: 7,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      onPressed: () => beginScan(camera ? 'camera' : 'gallery'),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          children: [
+            glyph(
+              camera ? 'camera' : 'images',
+              size: 19,
+              color: camera ? deep : Colors.white,
+            ),
+            gap(6),
+            fitLabel(
+              camera ? tr('الكاميرا', 'Camera') : tr('المعرض', 'Gallery'),
+              color: camera ? deep : Colors.white,
+            ),
+          ],
+        ),
+      ),
+    );
+    return Container(
+      height: lux
+          ? 166
+          : pro
+          ? 152
+          : 160,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(app.radius),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x1a0b302b),
+            blurRadius: 14,
+            offset: Offset(0, 5),
+          ),
+        ],
+        gradient: LinearGradient(
+          begin: Alignment.bottomLeft,
+          end: Alignment.topRight,
+          colors: colors,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: CustomPaint(
+        painter: HeroPattern(app.design),
+        child: LayoutBuilder(
+          builder: (context, size) {
+            final w = size.maxWidth;
+            return Stack(
               children: [
-                Text(
-                  tr('مسح مستمسك', 'Scan document'),
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 22,
-                    color: ink,
+                PositionedDirectional(
+                  end: pro ? w * .06 : w * .016,
+                  top: pro ? 1 : 10,
+                  width: w * (pro ? 0.32 : .41),
+                  height: pro ? 87 : size.maxHeight - 20,
+                  child: Image.asset(
+                    'assets/studio/card${app.accent}.webp',
+                    excludeFromSemantics: true,
+                    filterQuality: FilterQuality.high,
                   ),
                 ),
-                gap(14),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
+                PositionedDirectional(
+                  top: pro ? 14 : 21,
+                  start: 17,
+                  width: w * .53,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        height: 34,
+                        child: fitLabel(
+                          tr('مسح مستمسك', 'Scan document'),
+                          size: 25,
+                          color: lux ? const Color(0xffffe3b6) : Colors.white,
+                        ),
+                      ),
+                      gap(4),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Row(
+                          children: [
+                            glyph(
+                              'shield-check',
+                              size: 16,
+                              color: Colors.white,
+                            ),
+                            gap(5),
+                            fitLabel(
+                              tr(
+                                'معالجة آمنة على هاتفك',
+                                'Processed on your phone',
+                              ),
+                              size: 13,
+                              color: Colors.white,
+                              bold: false,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                PositionedDirectional(
+                  bottom: pro ? 14 : 20,
+                  start: 17,
+                  end: pro ? 17 : w * .44,
                   child: Row(
                     children: [
-                      for (final camera in [true, false]) ...[
-                        FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: camera ? ink : Colors.white54,
-                            foregroundColor: camera ? Colors.white : ink,
-                            minimumSize: const Size(90, 46),
-                            padding: const EdgeInsets.symmetric(horizontal: 13),
-                          ),
-                          icon: Icon(
-                            camera
-                                ? Icons.photo_camera_outlined
-                                : Icons.photo_library_outlined,
-                            size: 19,
-                          ),
-                          onPressed: () =>
-                              beginScan(camera ? 'camera' : 'gallery'),
-                          label: Text(
-                            camera
-                                ? tr('الكاميرا', 'Camera')
-                                : tr('المعرض', 'Gallery'),
-                          ),
-                        ),
-                        if (camera) gap(7),
-                      ],
+                      Expanded(child: source(true)),
+                      gap(8),
+                      Expanded(child: source(false)),
                     ],
                   ),
                 ),
               ],
-            ),
-          ),
-          gap(6),
-          Expanded(
-            flex: 3,
-            child: Transform.rotate(
-              angle: -.09,
-              child: AspectRatio(
-                aspectRatio: 1,
-                child: CustomPaint(
-                  painter: CardArt(Color(lightColors[app.accent]), tint),
-                ),
-              ),
-            ),
-          ),
-        ],
+            );
+          },
+        ),
       ),
     );
   }
 }
 
-class CardArt extends CustomPainter {
-  final Color color, tint;
-  CardArt(this.color, this.tint);
+class HeroPattern extends CustomPainter {
+  final int style;
+  HeroPattern(this.style);
   @override
-  void paint(Canvas canvas, Size s) {
-    canvas.scale(s.width / 116);
-    final p = Paint()..isAntiAlias = true;
-    final round = const Radius.circular(8);
-    canvas.save();
-    canvas.translate(15, 5);
-    canvas.rotate(.21);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(const Rect.fromLTWH(0, 0, 94, 62), round),
-      p..color = color.withValues(alpha: .78),
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(const Rect.fromLTWH(9, 9, 36, 3), round),
-      p..color = Colors.white30,
-    );
-    canvas.restore();
-    canvas.save();
-    canvas.translate(1, 40);
-    canvas.rotate(-.07);
-    final card = RRect.fromRectAndRadius(
-      const Rect.fromLTWH(0, 0, 104, 65),
-      round,
-    );
-    canvas.drawShadow(Path()..addRRect(card), color, 6, false);
-    canvas.drawRRect(
-      card,
-      p
-        ..color = Colors.white
-        ..shader = LinearGradient(
-          colors: [Color.lerp(tint, Colors.white, .67)!, tint],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ).createShader(card.outerRect),
-    );
-    p
-      ..shader = null
-      ..color = color;
-    canvas.drawCircle(const Offset(21, 25), 8, p);
-    canvas.drawRRect(
-      RRect.fromRectAndCorners(
-        const Rect.fromLTWH(8, 34, 26, 13),
-        topLeft: round,
-        topRight: round,
-      ),
-      p,
-    );
-    for (var i = 0; i < 3; i++)
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(43, 19 + i * 10, 49 - i * 8, 4),
-          round,
+  void paint(Canvas c, Size s) {
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = .7
+      ..color = Colors.white.withValues(alpha: style == 2 ? 0.14 : .069);
+    if (style == 1) {
+      for (double x = 0; x < s.width; x += 15)
+        c.drawLine(Offset(x, 0), Offset(x, s.height), paint);
+      for (double y = 0; y < s.height; y += 15)
+        c.drawLine(Offset(0, y), Offset(s.width, y), paint);
+      return;
+    }
+    for (double r = 9; r < s.width * 1.7; r += style == 2 ? 10 : 16)
+      c.drawOval(
+        Rect.fromCenter(
+          center: Offset(0, style == 2 ? s.height * 1.6 : -10),
+          width: r * 2,
+          height: r,
         ),
-        p..color = color.withValues(alpha: .68 - i * .13),
+        paint,
       );
-    canvas.restore();
-    canvas.drawLine(
-      const Offset(1, 64),
-      const Offset(114, 64),
-      Paint()
-        ..color = Colors.white
-        ..strokeWidth = 1.6
-        ..strokeCap = StrokeCap.round,
-    );
   }
 
   @override
-  bool shouldRepaint(CardArt old) => old.color != color;
-}
-
-Widget documentPanel(Doc d) {
-  final checked = app.selected.contains(d.id);
-  void toggle() {
-    if (!app.selected.remove(d.id)) app.selected.add(d.id);
-    app.refresh();
-  }
-
-  final count = math.max(d.pages.length, d.card ? 2 : 1);
-  return panel(
-    Column(
-      children: [
-        Row(
-          children: [
-            InkWell(
-              onTap: toggle,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 150),
-                height: 23,
-                width: 23,
-                decoration: BoxDecoration(
-                  color: checked ? app.color : Colors.transparent,
-                  border: Border.all(color: checked ? app.color : app.sub),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: checked
-                    ? Icon(
-                        Icons.check_rounded,
-                        size: 18,
-                        color: app.dark ? Colors.black : Colors.white,
-                      )
-                    : null,
-              ),
-            ),
-            gap(10),
-            Expanded(
-              child: InkWell(
-                onTap: () => editDoc(d, 0),
-                child: heading(d.name, size: 16),
-              ),
-            ),
-            if (app.ids('demo').contains(d.id)) hint(tr('نموذج', 'Demo')),
-            if (copies(d) > 1) hint('×${copies(d)}'),
-            if (app.ids('fav').contains(d.id))
-              Icon(Icons.star_rounded, size: 20, color: app.color),
-            IconButton(
-              tooltip: tr('خيارات المستمسك', 'Document options'),
-              onPressed: () => docMenu(d),
-              icon: const Icon(Icons.more_horiz),
-            ),
-          ],
-        ),
-        gap(5),
-        for (int i = 0; i < count; i += 2) ...[
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (int n = i; n < math.min(count, i + 2); n++) ...[
-                if (n != i) gap(12),
-                Expanded(
-                  child: InkWell(
-                    onTap: () =>
-                        n < d.pages.length ? editDoc(d, n) : addFace(d),
-                    child: Column(
-                      children: [
-                        AspectRatio(
-                          aspectRatio: d.card ? 85.6 / 53.98 : 1.75,
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
-                            child: n < d.pages.length
-                                ? ColoredBox(
-                                    color: app.fill,
-                                    child: Image.file(
-                                      File(d.pages[n]),
-                                      fit: d.card
-                                          ? BoxFit.cover
-                                          : BoxFit.contain,
-                                      cacheWidth: 680,
-                                      errorBuilder: (_, _, _) => const Icon(
-                                        Icons.broken_image_outlined,
-                                      ),
-                                    ),
-                                  )
-                                : CustomPaint(
-                                    painter: DashBorder(app.sub),
-                                    child: ColoredBox(
-                                      color: app.fill.withValues(alpha: .55),
-                                      child: FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        child: Column(
-                                          children: [
-                                            Icon(
-                                              Icons
-                                                  .add_photo_alternate_outlined,
-                                              color: app.color,
-                                            ),
-                                            gap(4),
-                                            hint(tr('إضافة صورة', 'Add photo')),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                          ),
-                        ),
-                        gap(6),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            if (n < d.pages.length)
-                              Icon(
-                                Icons.edit_square,
-                                color: app.color,
-                                size: 14,
-                              ),
-                            gap(4),
-                            Flexible(child: hint(d.face(n))),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-          gap(6),
-        ],
-      ],
-    ),
-    pad: 12,
-  );
+  bool shouldRepaint(HeroPattern old) => old.style != style;
 }
 
 class DashBorder extends CustomPainter {

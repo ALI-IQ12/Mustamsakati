@@ -24,10 +24,11 @@ Widget appDrawer() => Drawer(
                 ),
               ],
             ),
-            gap(22),
+            gap(12),
+            hint(tr("مستمسكاتي", "Library")),
             tile(
               Icons.home_outlined,
-              tr('مستمسكاتي', 'Home'),
+              tr('الرئيسية', 'Home'),
               () => Navigator.pop(c),
             ),
             tile(
@@ -51,6 +52,18 @@ Widget appDrawer() => Drawer(
               () => open(() => libraryView('trash')),
             ),
             const Divider(height: 28),
+            hint(tr('مساحة العمل', 'Workspace')),
+            tile(
+              Icons.dashboard_outlined,
+              tr('تصميم الواجهة', 'Design'),
+              () => open(designPicker),
+            ),
+            tile(
+              Icons.palette_outlined,
+              tr('المظهر ونوع الخط', 'Appearance & font'),
+              () => open(appearance),
+              sub: tr('لون الواجهة وأيقونة التطبيق', 'Theme and launcher icon'),
+            ),
             tile(
               Icons.document_scanner_outlined,
               tr('إعدادات المسح', 'Scanner'),
@@ -61,16 +74,31 @@ Widget appDrawer() => Drawer(
               tr('خيارات الطباعة', 'Print settings'),
               () => open(paperSettings),
             ),
+            gap(10),
+            hint(tr('الخصوصية والبيانات', 'Privacy and data')),
             tile(
-              Icons.palette_outlined,
-              tr('المظهر ونوع الخط', 'Appearance & font'),
-              () => open(appearance),
-              sub: tr('لون الواجهة وأيقونة التطبيق', 'Theme and launcher icon'),
+              Icons.visibility_outlined,
+              tr('إخفاء الصور', 'Hide thumbnails'),
+              () => app.set('private', !app.private),
+              end: Switch(
+                value: app.private,
+                onChanged: (v) => app.set('private', v),
+              ),
+            ),
+            tile(
+              Icons.storage,
+              tr('إدارة التخزين', 'Storage'),
+              () => open(manageStorage),
             ),
             tile(
               Icons.security_rounded,
               tr('الحماية والنسخ الاحتياطي', 'Security & backup'),
               () => open(security),
+            ),
+            tile(
+              Icons.info_outline,
+              tr('عن مستمسكاتي', 'About'),
+              () => open(aboutStudio),
             ),
             tile(Icons.language, tr('اللغة', 'Language'), () => open(language)),
             tile(

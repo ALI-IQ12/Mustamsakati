@@ -28,6 +28,16 @@ final class DocumentServices {
         store=new ArchiveStore(ctx);
         pdfs=new SavedPdfStore(ctx);
     }
+    private static long bytes(File dir,boolean clean){
+        File[] entries=dir.listFiles();
+        long size=0;
+        if(entries!=null)for(File f:entries){
+            if(f.isDirectory())size+=bytes(f,clean);
+            else if(clean)f.delete();
+            else size+=f.length();
+        }
+        return size;
+    }
     File capture() { return new File(TransferProvider.folder(ctx,"capture"),UUID.randomUUID()+".jpg"); }
     // A device can expose the same private directory as /data/user/0/... and /data/data/...
     // Resolve both sides before checking containment. Keep the app's spelling for archive lookups.
@@ -109,7 +119,7 @@ final class DocumentServices {
     }
     private File source(MethodCall call) throws IOException {
         return privateFile(call.argument("source"), TransferProvider.folder(ctx,"capture"),
-                new File(ctx.getFilesDir(),"documents"));
+                new File(ctx.getFilesDir(),"documents"), new File(ctx.getNoBackupFilesDir(),"draft"));
     }
     private static byte[] jpeg(Bitmap image) throws IOException {
         ByteArrayOutputStream buf=new ByteArrayOutputStream();
@@ -402,6 +412,42 @@ final class DocumentServices {
         String id=c.argument("id"), path=c.argument("path"), title=c.argument("title");
         switch(c.method) {
             case "engine": LocalVision.start(ctx);return LocalVision.stats();
+            case "storage":case "clean":{
+                boolean clean="clean".equals(c.method);
+                return Map.of("docs",bytes(new File(ctx.getFilesDir(),"documents"),false),
+                    "pdfs",bytes(new File(ctx.getFilesDir(),"saved-pdfs"),false),
+                    "temp",bytes(TransferProvider.folder(ctx,"exports"),clean)+bytes(TransferProvider.folder(ctx,"capture"),clean));
+            }
+            case "stash":{
+                File dir=new File(ctx.getNoBackupFilesDir(),"draft");
+                Files.createDirectories(dir.toPath());
+                File saved=new File(dir,"scan.jpg");
+                Files.copy(source(c).toPath(),saved.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                return saved.getPath();
+            }
+            case "clearDraft":return new File(ctx.getNoBackupFilesDir(),"draft/scan.jpg").delete();
+            case "inspectDoc": {
+                Document d=find(id);
+                List<Object> pages=new ArrayList<>();
+                for(File f:d.pages()){
+                    Bitmap b=ImagePipeline.decode(f,540);
+                    try {
+                        var m=new HashMap<>(PhotoInsights.inspect(b));
+                        m.put("fingerprint",PhotoInsights.hash(b));
+                        int dark=0,n=0;
+                        for(int y=0;y<b.getHeight();y+=3)for(int x=0;x<b.getWidth();x+=3)
+                            if(x<5||y<5||x>=b.getWidth()-5||y>=b.getHeight()-5){
+                                n++;if(PhotoInsights.y(b.getPixel(x,y))<54)dark++;
+                            }
+                        int crop=100-dark*80/Math.max(1,n);
+                        m.put("ratio",(double)b.getWidth()/b.getHeight());
+                        m.put("crop",crop);
+                        m.put("score",Math.max(0,(4*(int)m.get("clarity")+3*(int)m.get("lighting")+3*crop)/10-((boolean)m.get("glare")?10:0)));
+                        pages.add(m);
+                    }finally{b.recycle();}
+                }
+                return pages;
+            }
             case "documents": {
                 List<Object> docs=new ArrayList<>(),archive=new ArrayList<>();
                 for(Document d:store.documents())docs.add(doc(d));

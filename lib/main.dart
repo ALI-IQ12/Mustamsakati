@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 part 'home.dart';
+part 'studio.dart';
+part 'desk.dart';
 part 'review.dart';
 part 'organize.dart';
 part 'enhance.dart';
@@ -67,11 +69,11 @@ const iconAr = [
   'فحمي',
 ];
 const lightColors = [
-  0xff125bea,
+  0xff2048a6,
   0xff7736bd,
-  0xff00775c,
+  0xff087b69,
   0xffba3640,
-  0xffa84a00,
+  0xff8a5d16,
   0xffb21f71,
   0xff006b91,
   0xff43536b,
@@ -79,9 +81,9 @@ const lightColors = [
 const darkColors = [
   0xff94beff,
   0xffc9acff,
-  0xff7be6cf,
+  0xff79e6ca,
   0xffff9c94,
-  0xffffbd70,
+  0xffebcb8b,
   0xffffa6ce,
   0xff7ae1fa,
   0xffc6d3e5,
@@ -209,13 +211,25 @@ class Library extends ChangeNotifier {
   List<Data> pdfs = [];
   final selected = <String>{};
   bool dark = true, hidden = false, pass = false;
-  int get accent => options['accent'] ?? 2;
-  Color get color => Color((dark ? darkColors : lightColors)[accent]);
-  Color get surface => dark ? const Color(0xff151719) : Colors.white;
-  Color get bg => dark ? Colors.black : const Color(0xfff0f4f4);
-  Color get sub => dark ? const Color(0xffafb6be) : const Color(0xff576572);
-  Color get line => dark ? const Color(0xff2c3036) : const Color(0xffe0e5e9);
-  Color get fill => dark ? const Color(0xff202327) : const Color(0xfff6f9f9);
+  int get accent => options['accent'] ?? 0;
+  int get design => options['design'] ?? 1;
+  bool get private => options['private'] == true;
+  bool get quick => options['quick'] == true;
+  double get radius => const [22.0, 13.0, 25.0][design];
+  Color get color => design == 2 && accent == 4 && !dark
+      ? const Color(0xff675025)
+      : Color((dark ? darkColors : lightColors)[accent]);
+  Color get tint => Color.alphaBlend(color.withValues(alpha: .10), surface);
+  Color get ink => dark
+      ? const Color(0xfff7f9f9)
+      : Color(const [0xff112637, 0xff101e42, 0xff2f2333][design]);
+  Color get surface => dark ? const Color(0xff121315) : Colors.white;
+  Color get bg => dark
+      ? Colors.black
+      : Color(const [0xfff4f7fa, 0xffeef3fb, 0xfff8f5f0][design]);
+  Color get sub => dark ? const Color(0xffafb6be) : const Color(0xff5a6a7c);
+  Color get line => dark ? const Color(0xff26272b) : const Color(0xffe1e8ed);
+  Color get fill => dark ? const Color(0xff1a1b1e) : const Color(0xfff4f7fa);
   Set<String> ids(String key) => Set<String>.from(options[key] ?? []);
   List<Doc> get active =>
       docs.where((d) => !ids('trash').contains(d.id)).toList();
@@ -236,7 +250,9 @@ class Library extends ChangeNotifier {
       font = nativeFonts.indexOf(s['font']).clamp(0, 9);
       options = asMap(jsonDecode(s['options']));
       scale = s['size'];
-      dark = options['dark'] ?? true;
+      dark = options['dark'] ?? false;
+      options.putIfAbsent('burst', () => true);
+      options.putIfAbsent('buzz', () => true);
       if (!locked) await load(initial: true);
       ready = true;
     } catch (e) {
@@ -247,6 +263,7 @@ class Library extends ChangeNotifier {
 
   Future<void> load({bool initial = false}) async {
     final data = asMap(await invoke('documents'));
+    _checks.clear();
     final order = List<String>.from(options['order'] ?? []);
     docs = (data['docs'] as List).map((m) => Doc(asMap(m))).toList();
     pdfs = (data['archive'] as List).map(asMap).toList();
@@ -260,12 +277,20 @@ class Library extends ChangeNotifier {
     }
     final live = active.map((d) => d.id).toSet();
     selected.removeWhere((id) => !live.contains(id));
-    if (initial) selected.addAll(live);
+    if (initial) {
+      selected.clear();
+      selected.addAll(
+        options.containsKey('selection')
+            ? ids('selection').intersection(live)
+            : live,
+      );
+    }
     refresh();
   }
 
   Future<void> persist() async {
     options['dark'] = dark;
+    if (ready && !locked) options['selection'] = selected.toList();
     refresh();
     await invoke('preferences', {
       'options': jsonEncode(options),
@@ -355,6 +380,7 @@ class _AppState extends State<Mustamsakati> with WidgetsBindingObserver {
             primary: app.color,
             onPrimary: app.dark ? const Color(0xff091917) : Colors.white,
             surface: app.surface,
+            onSurface: app.ink,
             outlineVariant: app.line,
           );
       return MaterialApp(
@@ -461,7 +487,7 @@ Widget panel(Widget child, {double pad = 14, Color? color}) => Container(
   padding: EdgeInsets.all(pad),
   decoration: BoxDecoration(
     color: color ?? app.surface,
-    borderRadius: BorderRadius.circular(21),
+    borderRadius: BorderRadius.circular(app.radius),
     border: Border.all(color: app.line),
   ),
   child: child,
@@ -505,7 +531,14 @@ Widget tile(
 }) => ListTile(
   contentPadding: const EdgeInsets.symmetric(horizontal: 8),
   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-  leading: Icon(icon, color: danger ? Colors.redAccent : app.color),
+  leading: Container(
+    padding: const EdgeInsets.all(8),
+    decoration: BoxDecoration(
+      color: app.tint,
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Icon(icon, size: 20, color: danger ? Colors.redAccent : app.color),
+  ),
   title: Text(
     label,
     style: TextStyle(

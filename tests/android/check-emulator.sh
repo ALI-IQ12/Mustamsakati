@@ -39,6 +39,9 @@ for i in {1..120}; do
         else
             "$adb" install -r "$1"
             ./tests/android/check-launcher.sh
+            if [[ "${GITHUB_ACTIONS:-}" == true && -f tool/phone-preview.py ]]; then
+                PATH="$sdk/platform-tools:$PATH" python3 tool/phone-preview.py || echo "::warning::Phone capture incomplete"
+            fi
         fi
         exit 0
     fi

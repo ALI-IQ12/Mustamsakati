@@ -142,17 +142,24 @@ Future<void> countCopies(Doc d) async {
   if (result != null) app.set('copies.${d.id}', result);
 }
 
-Widget thumbnail(Doc d, {double width = 61}) => ClipRRect(
-  borderRadius: BorderRadius.circular(7),
-  child: Image.file(
-    File(d.pages.first),
-    width: width,
-    height: width * .65,
-    fit: BoxFit.cover,
-    cacheWidth: 180,
-    errorBuilder: (_, _, _) => const Icon(Icons.image_not_supported_outlined),
-  ),
-);
+Widget thumbnail(Doc d, {double width = 61}) => app.private
+    ? SizedBox(
+        width: width,
+        height: width * .65,
+        child: const Icon(Icons.visibility_off_outlined),
+      )
+    : ClipRRect(
+        borderRadius: BorderRadius.circular(7),
+        child: Image.file(
+          File(d.pages.first),
+          width: width,
+          height: width * .65,
+          fit: BoxFit.cover,
+          cacheWidth: 180,
+          errorBuilder: (_, _, _) =>
+              const Icon(Icons.image_not_supported_outlined),
+        ),
+      );
 
 Widget archiveItem(Doc d) => panel(
   Row(

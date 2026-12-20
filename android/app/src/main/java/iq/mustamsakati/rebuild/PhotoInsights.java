@@ -52,13 +52,15 @@ final class PhotoInsights {
             light[(j*3/80)*4+i/30]+=l;
         }
         if(tiny!=b)tiny.recycle();
+        List<Integer> zones=new ArrayList<>();
+        for(int i=0;i<12;i++)if(light[i]<800*76||light[i]>800*247&&bright<6300)zones.add(i);
         Arrays.sort(light);
         double ratio=(double)b.getWidth()/b.getHeight();
         int type=ratio<.93 && white>4200?8:ratio<1.18 && dark>2900?2:
                 lines>1450 && warm>350?3:dark>4500?5:green>2000?4:
                 warm>2200?1:blue>1750?0:white>7400 && ratio<1.4?8:0;
         int clarity=(int)Math.min(100,Math.round(Math.sqrt(focus(b))*5));
-        return Map.of("suggest",type,"reverse",texture>660,"clarity",clarity,
+        return Map.of("zones",zones,"suggest",type,"reverse",texture>660,"clarity",clarity,
             "lighting",Math.max(0,100-(light[10]-light[1])/850),
             "glare",bright>610 && bright<6300 && light[10]-light[1]>32000);
     }

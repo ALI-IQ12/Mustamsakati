@@ -100,7 +100,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(alias, 'violet');
       expect(app.icon, 'violet');
-      expect(app.accent, 2);
+      expect(app.design, 1);
+      expect(app.accent, 0);
       expect(find.byKey(const ValueKey('printer-violet')), findsOneWidget);
       await app.init();
       await tester.pumpAndSettle();

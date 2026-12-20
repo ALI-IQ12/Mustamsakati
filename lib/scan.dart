@@ -271,10 +271,25 @@ Future<Doc?> editImage(
                       missingBack(category).isNotEmpty))) {
     if (!await reviewType(state, guess)) return null;
   }
+  if (app.options['draft'] != null) {
+    if (!await confirm(
+      tr('استبدال المسودة؟', 'Replace draft?'),
+      tr(
+        'لديك مسودة سابقة. استأنفها من الرئيسية أو استبدلها.',
+        'An unfinished edit is available on Home.',
+      ),
+      tr('استبدال', 'Replace'),
+    ))
+      return null;
+    await clearDraft();
+  }
+  await stash(state);
   final saved = await page<Doc>(Editor(state, step));
+  if (app.options['draft'] != null) await clearDraft();
   if (saved != null) {
     app.selected.add(saved.id);
     await app.load();
+    await app.persist();
   }
   return saved;
 }
@@ -330,20 +345,42 @@ class _EditorState extends State<Editor> {
       ? fullQuad
       : decodeQuad(data['auto']);
   final history = <(int, List<Offset>)>[];
+  final future = <(int, List<Offset>)>[];
+  bool snap = true;
   int active = 0;
+  Timer? _timer;
+  void snapshot() {
+    _timer?.cancel();
+    _timer = Timer(const Duration(milliseconds: 400), () {
+      if (mounted) updateDraft({'quad': flatten(corners), 'turns': turns});
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
   bool dragging = false;
   int pointer = -1;
   Offset last = Offset.zero;
   @override
   void initState() {
     super.initState();
-    if (data['existing'] == true)
+    if (data['existing'] == true ||
+        app.quick &&
+            data['uncertain'] == false &&
+            data['soft'] != true &&
+            data['glare'] != true)
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) process();
       });
   }
 
   void record() {
+    future.clear();
+    snapshot();
     history.add((turns, corners));
     if (history.length > 50) history.removeAt(0);
   }
@@ -351,6 +388,8 @@ class _EditorState extends State<Editor> {
   void undo() {
     if (history.isNotEmpty)
       setState(() {
+        future.add((turns, corners));
+        snapshot();
         final last = history.removeLast();
         turns = last.$1;
         corners = last.$2;
@@ -440,6 +479,8 @@ class _EditorState extends State<Editor> {
     data['dirty'] = changed || data['dirty'] == true || history.isNotEmpty;
     data['turns'] = turns;
     data['quad'] = flatten(corners);
+    _timer?.cancel();
+    updateDraft(data);
     final result = await page<Object>(Enhance(data));
     if (!mounted) return;
     if (result is Doc) {
@@ -472,6 +513,25 @@ class _EditorState extends State<Editor> {
         ),
         actions: [
           IconButton(
+            tooltip: tr('التقاط الحافة', 'Snap edges'),
+            onPressed: () => setState(() => snap = !snap),
+            icon: Icon(Icons.adjust, color: snap ? app.color : app.sub),
+          ),
+          IconButton(
+            tooltip: tr('إعادة', 'Redo'),
+            onPressed: future.isEmpty
+                ? null
+                : () => setState(() {
+                    history.add((turns, corners));
+                    final last = future.removeLast();
+                    turns = last.$1;
+                    corners = last.$2;
+                    snapshot();
+                  }),
+            icon: const Icon(Icons.redo),
+          ),
+
+          IconButton(
             icon: const Icon(Icons.health_and_safety_outlined),
             tooltip: tr('فحص الصورة', 'Quality'),
             onPressed: () async {
@@ -488,6 +548,8 @@ class _EditorState extends State<Editor> {
                     turns = history.first.$1;
                     corners = history.first.$2;
                     history.clear();
+                    future.clear();
+                    snapshot();
                   }),
             tooltip: tr('استعادة الحدود', 'Reset edges'),
             icon: const Icon(Icons.undo_rounded),
@@ -528,121 +590,142 @@ class _EditorState extends State<Editor> {
                     116.0,
                     math.min(box.maxWidth, box.maxHeight) * .39,
                   );
-                  return Listener(
-                    behavior: HitTestBehavior.opaque,
-                    onPointerDown: (e) {
-                      if (pointer != -1) return;
-                      int which = 0;
-                      double dist = 38;
-                      for (int i = 0; i < 8; i++) {
-                        final d = (e.localPosition - screen(handle(corners, i)))
-                            .distance;
-                        if (d < dist) {
-                          dist = d;
-                          which = i;
+                  return InteractiveViewer(
+                    maxScale: 4,
+                    panEnabled: !dragging,
+                    scaleEnabled: !dragging,
+                    child: Listener(
+                      behavior: HitTestBehavior.opaque,
+                      onPointerDown: (e) {
+                        if (pointer != -1) return;
+                        int which = 0;
+                        double dist = 38;
+                        for (int i = 0; i < 8; i++) {
+                          final d =
+                              (e.localPosition - screen(handle(corners, i)))
+                                  .distance;
+                          if (d < dist) {
+                            dist = d;
+                            which = i;
+                          }
                         }
-                      }
-                      if (dist >= 38) return;
-                      pointer = e.pointer;
-                      last = e.localPosition;
-                      setState(() {
-                        record();
-                        active = which;
-                        dragging = true;
-                      });
-                    },
-                    onPointerMove: (e) {
-                      if (e.pointer != pointer) return;
-                      final delta = e.localPosition - last;
-                      last = e.localPosition;
-                      setState(
-                        () => corners = moved(
-                          corners,
-                          active,
-                          Offset(delta.dx / w, delta.dy / rect.height),
-                        ),
-                      );
-                    },
-                    onPointerUp: (e) {
-                      if (e.pointer == pointer)
+                        if (dist >= 38) return;
+                        pointer = e.pointer;
+                        last = e.localPosition;
                         setState(() {
-                          dragging = false;
-                          pointer = -1;
+                          record();
+                          active = which;
+                          dragging = true;
                         });
-                    },
-                    onPointerCancel: (e) {
-                      if (e.pointer == pointer)
-                        setState(() {
-                          dragging = false;
-                          pointer = -1;
-                        });
-                    },
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(20),
-                      child: ColoredBox(
-                        color: const Color(0xff0e1013),
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            const CustomPaint(painter: DotGrid()),
-                            Positioned.fromRect(rect: rect, child: image()),
-                            CustomPaint(
-                              painter: CropLines(
-                                [for (final p in corners) screen(p)],
-                                active,
-                                app.color,
-                                rect,
+                      },
+                      onPointerMove: (e) {
+                        if (e.pointer != pointer) return;
+                        final delta = e.localPosition - last;
+                        last = e.localPosition;
+                        setState(
+                          () => corners = moved(
+                            corners,
+                            active,
+                            Offset(delta.dx / w, delta.dy / rect.height),
+                          ),
+                        );
+                      },
+                      onPointerUp: (e) {
+                        if (e.pointer == pointer) {
+                          if (snap) {
+                            final diff =
+                                handle(adjusted('auto'), active) -
+                                handle(corners, active);
+                            if (diff.distance < .016) {
+                              corners = moved(corners, active, diff);
+                              tapFeedback();
+                            }
+                          }
+                          snapshot();
+                        }
+                        if (e.pointer == pointer)
+                          setState(() {
+                            dragging = false;
+                            pointer = -1;
+                          });
+                      },
+                      onPointerCancel: (e) {
+                        if (e.pointer == pointer)
+                          setState(() {
+                            dragging = false;
+                            pointer = -1;
+                          });
+                      },
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(20),
+                        child: ColoredBox(
+                          color: const Color(0xff0e1013),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              const CustomPaint(painter: DotGrid()),
+                              Positioned.fromRect(rect: rect, child: image()),
+                              CustomPaint(
+                                painter: CropLines(
+                                  [for (final p in corners) screen(p)],
+                                  active,
+                                  app.color,
+                                  rect,
+                                  (data['weakEdge'] ?? -1) < 0
+                                      ? -1
+                                      : ((data['weakEdge'] as int) + turns) % 4,
+                                ),
                               ),
-                            ),
-                            if (dragging)
-                              Positioned(
-                                left: focus.dx < box.maxWidth / 2
-                                    ? box.maxWidth - lens - 5
-                                    : 5,
-                                top: 5,
-                                width: lens,
-                                height: lens,
-                                child: ClipOval(
-                                  child: ColoredBox(
-                                    color: Colors.black,
-                                    child: Stack(
-                                      children: [
-                                        Positioned(
-                                          width: w * 2.7,
-                                          height: rect.height * 2.7,
-                                          left:
-                                              lens / 2 -
-                                              (focus.dx - rect.left) * 2.7,
-                                          top:
-                                              lens / 2 -
-                                              (focus.dy - rect.top) * 2.7,
-                                          child: image(),
-                                        ),
-                                        Positioned.fill(
-                                          child: DecoratedBox(
-                                            decoration: BoxDecoration(
-                                              shape: BoxShape.circle,
-                                              border: Border.all(
-                                                color: app.color,
-                                                width: 3,
+                              if (dragging)
+                                Positioned(
+                                  left: focus.dx < box.maxWidth / 2
+                                      ? box.maxWidth - lens - 5
+                                      : 5,
+                                  top: 5,
+                                  width: lens,
+                                  height: lens,
+                                  child: ClipOval(
+                                    child: ColoredBox(
+                                      color: Colors.black,
+                                      child: Stack(
+                                        children: [
+                                          Positioned(
+                                            width: w * 2.7,
+                                            height: rect.height * 2.7,
+                                            left:
+                                                lens / 2 -
+                                                (focus.dx - rect.left) * 2.7,
+                                            top:
+                                                lens / 2 -
+                                                (focus.dy - rect.top) * 2.7,
+                                            child: image(),
+                                          ),
+                                          Positioned.fill(
+                                            child: DecoratedBox(
+                                              decoration: BoxDecoration(
+                                                shape: BoxShape.circle,
+                                                border: Border.all(
+                                                  color: app.color,
+                                                  width: 3,
+                                                ),
                                               ),
                                             ),
                                           ),
-                                        ),
-                                        const Center(
-                                          child: Icon(
-                                            Icons.add,
-                                            size: 25,
-                                            color: Colors.white,
-                                            shadows: [Shadow(blurRadius: 3)],
+                                          const Center(
+                                            child: Icon(
+                                              Icons.add,
+                                              size: 25,
+                                              color: Colors.white,
+                                              shadows: [Shadow(blurRadius: 3)],
+                                            ),
                                           ),
-                                        ),
-                                      ],
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -794,7 +877,8 @@ class CropLines extends CustomPainter {
   final int active;
   final Color color;
   final Rect rect;
-  CropLines(this.points, this.active, this.color, this.rect);
+  final int weak;
+  CropLines(this.points, this.active, this.color, this.rect, [this.weak = -1]);
   @override
   void paint(Canvas c, Size size) {
     final shape = Path()..addPolygon(points, true);
@@ -809,6 +893,14 @@ class CropLines extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2,
     );
+    if (weak >= 0)
+      c.drawLine(
+        points[weak],
+        points[(weak + 1) % 4],
+        Paint()
+          ..color = Colors.orange
+          ..strokeWidth = 3,
+      );
     final border = Paint()
       ..color = Colors.black87
       ..style = PaintingStyle.stroke

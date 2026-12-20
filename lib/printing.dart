@@ -598,6 +598,14 @@ class _ArchiveState extends State<Archive> {
           title: heading(tr('أرشيف المستمسكات', 'Archive'), size: 18),
           actions: [
             IconButton(
+              onPressed: () => app.set('grid', app.options['grid'] != true),
+              icon: Icon(
+                app.options['grid'] == true
+                    ? Icons.view_list_outlined
+                    : Icons.grid_view_outlined,
+              ),
+            ),
+            IconButton(
               tooltip: tr('إضافة مجلد', 'New folder'),
               onPressed: makeFolder,
               icon: const Icon(Icons.create_new_folder_outlined),
@@ -664,6 +672,34 @@ class _ArchiveState extends State<Archive> {
                 ),
                 gap(),
               ]
+            else if (!trash && app.options['grid'] == true)
+              GridView.count(
+                crossAxisCount: 2,
+                childAspectRatio: 1.04,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                crossAxisSpacing: 9,
+                mainAxisSpacing: 9,
+                children: [
+                  for (final d in items)
+                    InkWell(
+                      onTap: () => docMenu(d),
+                      child: panel(
+                        Column(
+                          children: [
+                            Expanded(
+                              child: FittedBox(child: thumbnail(d, width: 200)),
+                            ),
+                            gap(7),
+                            fitLabel(d.name),
+                            hint('${d.pages.length} · ${folder(d)}'),
+                          ],
+                        ),
+                        pad: 9,
+                      ),
+                    ),
+                ],
+              )
             else
               for (final d in items) ...[
                 if (!trash)
