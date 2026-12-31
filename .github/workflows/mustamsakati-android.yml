@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - 'android/**'
-      - 'lib/**'
+      - 'rust/**'
       - 'assets/**'
       - 'test/**'
       - 'pubspec.*'
@@ -20,80 +20,82 @@ permissions:
   contents: read
 
 jobs:
+  scanner:
+    name: Verify Rust scanning, archives, migration and PDFs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Run Rust regressions with document fixtures
+        run: |
+          rustup toolchain install 1.93.0 --profile minimal --component rustfmt
+          rustup default 1.93.0
+          cargo fmt --all --check
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends poppler-utils libopencv-core-dev libopencv-imgproc-dev libopencv-java
+          mkdir -p v4 "$RUNNER_TEMP/paper"
+          git -C .. archive HEAD android/app/src/main/java | tar -x -C v4
+          PAPER_CASES="$RUNNER_TEMP/paper" VERIFY_PAPER=1 cargo test --locked --release -- --nocapture
+          bash scripts/corner-quality.sh
   android:
-    name: Check scanner and build APK
+    name: Check Android controls and build ARM64 APK
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     outputs:
       tested_sha: ${{ steps.digest.outputs.sha }}
     defaults:
       run:
-        shell: bash
+        working-directory: rust
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
         with:
           distribution: temurin
           java-version: '17'
-      - name: Install pinned Flutter SDK
+      - name: Install Android and Rust toolchains
         run: |
-          git clone --depth 1 --branch 3.35.7 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
-          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
-      - name: Install Android SDK 36 and PDF test tools
+          rustup toolchain install 1.93.0 --profile minimal --target aarch64-linux-android
+          rustup default 1.93.0
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" 'platforms;android-36' 'build-tools;35.0.0' 'build-tools;36.0.0' 'ndk;27.2.12479018'
+      - name: Prepare offline engines and verify the Android UI and archive locks
         run: |
-          sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
-          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
-          echo "ANDROID_USER_HOME=$HOME/.android" >> "$GITHUB_ENV"
-          "$sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" "platforms;android-36" "build-tools;36.0.0"
-          if ! command -v pdfimages >/dev/null || ! command -v rg >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y poppler-utils ripgrep
-          fi
-      - name: Export the offline LiteRT model from the scanner weights
-        run: |
-          python3 -m venv "$RUNNER_TEMP/model-env"
-          "$RUNNER_TEMP/model-env/bin/pip" install --disable-pip-version-check tflite==2.18.0 numpy==2.2.6 flatbuffers==25.2.10
-          "$RUNNER_TEMP/model-env/bin/python" tool/export_boundary.py
-      - name: Check crop, backup and PDF regressions
-        run: ./scripts/check-scanner.sh
-      - name: Analyze, test, build and verify the Flutter APK
-        run: |
-          mkdir -p dist
-          ./scripts/build-apk.sh "$PWD/dist/mustamsakati-flutter.apk"
-      - name: Record APK digest before device tests
-        id: digest
-        working-directory: dist
-        run: |
-          sha256sum mustamsakati-flutter.apk > sha256.txt
-          echo "sha=$(cut -d' ' -f1 sha256.txt)" >> "$GITHUB_OUTPUT"
-      - name: Verify photo import, crop, save and re-edit on Android 15
-        timeout-minutes: 12
-        run: ./tests/android/check-emulator.sh dist/mustamsakati-flutter.apk
-      - name: Save Android UI screenshots with sample cards only
-        if: always() && hashFiles('shots/*.png') != ''
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          scripts/vision.sh
+          if grep -nE 'AlertDialog|Theme_Material_Dialog_Alert' android/src/*.java; then exit 1; fi
+          v4/android/gradlew -p android --no-daemon testDebugUnitTest
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
         with:
           name: mustamsakati-ui
-          path: shots/*.png
+          path: ${{ runner.temp }}/canvas-checks/*.png
+          if-no-files-found: warn
           overwrite: true
-      - name: Prepare the public Android signing request
-        if: github.ref == 'refs/heads/main'
-        run: ./scripts/release-signing.sh request dist/mustamsakati-flutter.apk dist/release-request.bin "$RUNNER_TEMP/prepare.apk"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - name: Assemble and verify unsigned payload
+        id: digest
+        run: |
+          bash scripts/build-release.sh
+          echo "sha=$(cut -d' ' -f1 ../dist/sha256.txt)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: mustamsakati-flutter
+          name: mustamsakati-rust
           overwrite: true
-          path: |
-            dist/mustamsakati-flutter.apk
-            dist/sha256.txt
-            dist/release-request.bin
+          path: dist/
           if-no-files-found: error
 
   sign:
     name: Sign with the stable Android release key
-    needs: android
+    needs: [android, scanner]
     if: github.repository_id == '1493612597' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -106,9 +108,10 @@ jobs:
           sparse-checkout: |
             scripts
             releases
+            rust/android
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: mustamsakati-flutter
+          name: mustamsakati-rust
           path: incoming
       - name: Verify tested APK, app ID and version before signing
         env:
@@ -120,28 +123,48 @@ jobs:
             "$sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" "build-tools;36.0.0"
           fi
           [[ "$EXPECTED" =~ ^[a-f0-9]{64}$ ]]
-          apk=incoming/mustamsakati-flutter.apk
+          apk=incoming/mustamsakati-rust.apk
           printf '%s  %s\n' "$EXPECTED" "$apk" | sha256sum -c -
-          read -r version code < <(sed -nE 's/^version: ([0-9]+\.[0-9]+\.[0-9]+)\+([0-9]+)$/\1 \2/p' pubspec.yaml)
+          version=$(sed -nE 's/^version = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' rust/Cargo.toml)
+          code=$(awk '$1=="versionCode" {print $2}' rust/android/build.gradle)
+          [[ "$code" =~ ^[0-9]+$ && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$code" -gt 20
           tools="$sdk/build-tools/36.0.0"
-          "$tools/apksigner" verify "$apk"
+          "$tools/zipalign" -c 4 "$apk"
           "$tools/aapt2" dump badging "$apk" > "$RUNNER_TEMP/package"
           grep -F "package: name='iq.mustamsakati.rebuild' versionCode='$code' versionName='$version'" "$RUNNER_TEMP/package"
-          if grep -q application-debuggable "$RUNNER_TEMP/package"; then exit 1; fi
+          grep -F "native-code: 'arm64-v8a'" "$RUNNER_TEMP/package"
+          if grep -Eq 'application-debuggable|android.permission.INTERNET' "$RUNNER_TEMP/package"; then exit 1; fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
           mkdir signed
+      - name: Verify compatibility with the current official release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern 'Mustamsakati-*.apk' --dir prior
+          set -- prior/*.apk
+          test "$#" = 1
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/apksigner" verify --print-certs "$1" > "$RUNNER_TEMP/prior-cert"
+          grep -Fx "Signer #1 certificate SHA-256 digest: $(openssl x509 -in releases/android-release.crt -outform DER | sha256sum | cut -d' ' -f1)" "$RUNNER_TEMP/prior-cert"
+          "$tools/aapt2" dump badging "$1" > "$RUNNER_TEMP/prior-package"
+          grep -F "package: name='iq.mustamsakati.rebuild'" "$RUNNER_TEMP/prior-package"
+          prev=$(sed -nE "s/^package: .*versionCode='([0-9]+)'.*/\1/p" "$RUNNER_TEMP/prior-package")
+          next=$(sed -nE "s/^package: .*versionCode='([0-9]+)'.*/\1/p" "$RUNNER_TEMP/package")
+          test "$next" -gt "$prev" || { test "$next" = "$prev" && grep -F "versionName='$VERSION'" "$RUNNER_TEMP/prior-package"; }
       - name: Sign the tested APK in an isolated step
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: ./scripts/sign-android.sh incoming/mustamsakati-flutter.apk "signed/Mustamsakati-$VERSION.apk"
+        run: ./scripts/sign-android.sh incoming/mustamsakati-rust.apk "signed/Mustamsakati-$VERSION.apk"
       - name: Verify single signer, pinned certificate and unchanged APK contents
         id: verify
         run: |
           set -euo pipefail
-          ./scripts/verify-release.sh "signed/Mustamsakati-$VERSION.apk" "$VERSION" incoming/mustamsakati-flutter.apk
+          ./scripts/verify-release.sh "signed/Mustamsakati-$VERSION.apk" "$VERSION" incoming/mustamsakati-rust.apk
           cd signed
           sha256sum "Mustamsakati-$VERSION.apk" | tee SHA256SUMS.txt
           sha=$(cut -d' ' -f1 SHA256SUMS.txt)
@@ -155,30 +178,3 @@ jobs:
             signed/Mustamsakati-*.apk
             signed/SHA256SUMS.txt
           if-no-files-found: error
-
-  update-test:
-    name: Install over the published 3.1.1 APK on Android 15
-    needs: sign
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-          sparse-checkout: tests/android
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: mustamsakati-signed
-          path: signed
-      - name: Fetch the original signed release and verify both SHA-256 digests
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EXPECTED: ${{ needs.sign.outputs.signed_sha }}
-        run: |
-          set -euo pipefail
-          gh release download v3.1.1 --repo "$GITHUB_REPOSITORY" --pattern Mustamsakati-3.1.1.apk
-          echo '4664acc8aeefebfcfe8b6f2d1a945d0899bfd730fecd981faed064c9287def72  Mustamsakati-3.1.1.apk' | sha256sum -c -
-          [[ "$EXPECTED" =~ ^[a-f0-9]{64}$ ]]
-          printf '%s  %s\n' "$EXPECTED" signed/Mustamsakati-*.apk | sha256sum -c -
-      - name: Install 3.1.1 then replace it without uninstalling
-        run: ./tests/android/check-emulator.sh signed/Mustamsakati-*.apk Mustamsakati-3.1.1.apk

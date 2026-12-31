@@ -1,0 +1,12 @@
+/target
+/build
+/trial
+*.apk
+*.jks
+*.keystore
+*.log
+/android/generated
+/android/.gradle
+/android/build
+/v4
+*.pem

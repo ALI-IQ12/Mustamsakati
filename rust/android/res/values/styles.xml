@@ -1,0 +1,7 @@
+<resources><style name="Trial" parent="android:style/Theme.Material.Light.NoActionBar">
+ <item name="android:fontFamily">sans</item>
+ <item name="android:windowLightStatusBar">true</item>
+ <item name="android:windowBackground">#F1F5FC</item>
+ <item name="android:colorAccent">#244FB3</item>
+ <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+</style></resources>

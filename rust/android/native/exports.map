@@ -1,0 +1,4 @@
+{
+    global: Java_iq_mustamsakati_rebuild_NativeEdges_coordinates;
+    local: *;
+};
